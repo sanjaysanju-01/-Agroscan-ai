@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useImperativeHandle, useRef, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   Camera,
   CheckCircle2,
+  Crop,
   FlaskConical,
   ImagePlus,
   Loader2,
@@ -10,6 +12,7 @@ import {
   RotateCcw,
   ScanLine,
   ServerOff,
+  Sun,
   SwitchCamera,
   Trash2,
   UploadCloud,
@@ -24,10 +27,12 @@ import {
   isCameraApiSupported,
 } from '../utils/cameraSupport';
 import { formatFileSize } from '../utils/fileValidation';
+import ImageCropper from './ImageCropper';
 import './PlantScanner.css';
 
 export default function PlantScanner({
   selectedImage,
+  previewQuality,
   isAnalyzing,
   loadingStep,
   errorMessage,
@@ -37,10 +42,13 @@ export default function PlantScanner({
   onSelectFile,
   onSelectCapture,
   onSelectSample,
+  onApplyCrop,
+  onResetToOriginal,
   onClearImage,
   onAnalyze,
   onRunDemoFallback,
   scannerRef,
+  scannerActionsRef,
 }) {
   const { language } = useLanguage();
   const t = TRANSLATIONS[language].scanner;
@@ -54,6 +62,7 @@ export default function PlantScanner({
   const [facingMode, setFacingMode] = useState('environment');
   const [cameraError, setCameraError] = useState('');
   const [streamReadyTick, setStreamReadyTick] = useState(0);
+  const [isCropping, setIsCropping] = useState(false);
 
   const headingId = useId();
   const helperTextId = useId();
@@ -67,6 +76,12 @@ export default function PlantScanner({
       videoRef.current.srcObject = null;
     }
   }, []);
+
+  useEffect(() => {
+    if (!selectedImage) {
+      setIsCropping(false);
+    }
+  }, [selectedImage]);
 
   useEffect(() => {
     return () => {
@@ -194,9 +209,28 @@ export default function PlantScanner({
     if (cameraState !== 'idle') {
       handleCloseCamera();
     }
+    setIsCropping(false);
     setCameraError('');
     fileInputRef.current?.click();
   };
+
+  useImperativeHandle(scannerActionsRef, () => ({
+    openFilePicker: () => {
+      triggerFilePicker();
+    },
+    openCropper: () => {
+      if (selectedImage && !isAnalyzing) {
+        if (cameraState !== 'idle') handleCloseCamera();
+        setIsCropping(true);
+      }
+    },
+    openCamera: () => {
+      if (!isAnalyzing) {
+        setIsCropping(false);
+        startCamera(facingMode);
+      }
+    },
+  }));
 
   const handleFileChange = (event) => {
     const file = event.target.files?.[0];
@@ -253,6 +287,7 @@ export default function PlantScanner({
     if (cameraState !== 'idle') {
       handleCloseCamera();
     }
+    setIsCropping(false);
     setCameraError('');
     onSelectSample(sample);
   };
@@ -512,7 +547,19 @@ export default function PlantScanner({
             </div>
           )}
 
-          {!isCameraVisible && selectedImage && (
+          {!isCameraVisible && selectedImage && isCropping && (
+            <ImageCropper
+              imageUrl={selectedImage.originalPreviewUrl || selectedImage.previewUrl}
+              fileName={selectedImage.fileName}
+              onApplyCrop={(croppedData) => {
+                setIsCropping(false);
+                onApplyCrop?.(croppedData);
+              }}
+              onCancel={() => setIsCropping(false)}
+            />
+          )}
+
+          {!isCameraVisible && selectedImage && !isCropping && (
             <div className="preview-stage">
               <div className="preview-media">
                 <img
@@ -546,7 +593,12 @@ export default function PlantScanner({
 
               <div className="preview-details">
                 <div className="preview-meta">
-                  <span className="preview-badge">{sourceBadgeLabel}</span>
+                  <div className="preview-badge-row">
+                    <span className="preview-badge">{sourceBadgeLabel}</span>
+                    {selectedImage.isCropped && (
+                      <span className="cropped-pill">{t.croppedBadge}</span>
+                    )}
+                  </div>
                   <h3 className="preview-filename">{selectedImage.fileName}</h3>
                   <p className="preview-submeta">
                     {selectedImage.fileSize
@@ -554,6 +606,31 @@ export default function PlantScanner({
                       : t.submetaReady}
                   </p>
                 </div>
+
+                <div className="framing-tips-box" role="note" aria-label={t.framingTipsTitle}>
+                  <div className="framing-tips-head">
+                    <Sun size={16} aria-hidden="true" />
+                    <span>{t.framingTipsTitle}</span>
+                  </div>
+                  <ul className="framing-tips-list">
+                    {t.framingTips.map((tip) => (
+                      <li key={tip}>
+                        <CheckCircle2 size={15} aria-hidden="true" />
+                        <span>{tip}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                {previewQuality && !previewQuality.passed && (
+                  <div className="preview-quality-alert" role="status" aria-live="polite">
+                    <AlertTriangle size={18} aria-hidden="true" />
+                    <div>
+                      <p className="preview-quality-title">{t.precheckWarningTitle}</p>
+                      <p className="preview-quality-copy">{previewQuality.reasons?.[0]}</p>
+                    </div>
+                  </div>
+                )}
 
                 {isAnalyzing && (
                   <div className="analysis-status" role="status" aria-live="polite">
@@ -586,6 +663,28 @@ export default function PlantScanner({
                       </>
                     )}
                   </button>
+
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => setIsCropping(true)}
+                    disabled={isAnalyzing}
+                  >
+                    <Crop size={16} aria-hidden="true" />
+                    {t.cropBtn}
+                  </button>
+
+                  {selectedImage.isCropped && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={onResetToOriginal}
+                      disabled={isAnalyzing}
+                    >
+                      <RotateCcw size={16} aria-hidden="true" />
+                      {t.resetOriginalBtn}
+                    </button>
+                  )}
 
                   {selectedImage.source === 'camera' ? (
                     <button

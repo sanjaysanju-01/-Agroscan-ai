@@ -27,20 +27,97 @@ export function normalizeAnalysisResult(raw, meta) {
   const obj = raw && typeof raw === 'object' ? raw : {};
   const isKn = meta?.language === 'kn';
   const safetyDefaults = isKn ? KN_DEFAULT_SAFETY : DEFAULT_SAFETY;
-  const isClearImage = obj.isClearImage !== false;
+  const rawQuality = obj.imageQuality && typeof obj.imageQuality === 'object' ? obj.imageQuality : {};
+  const isClearImage = obj.isClearImage !== false && rawQuality.passed !== false;
   const rawConfidence = Number(obj.confidence);
-  const confidence = Number.isFinite(rawConfidence)
-    ? Math.max(0, Math.min(100, Math.round(rawConfidence)))
-    : isClearImage
-      ? 50
-      : 0;
+  const confidence = !isClearImage
+    ? 0
+    : Number.isFinite(rawConfidence)
+      ? Math.max(0, Math.min(100, Math.round(rawConfidence)))
+      : 50;
 
-  const statusTone =
-    obj.statusTone === 'healthy' || obj.statusTone === 'warning' || obj.statusTone === 'caution'
-      ? obj.statusTone
+  const rawQualityScore = Number(rawQuality.score);
+  const qualityScore = Number.isFinite(rawQualityScore)
+    ? Math.max(0, Math.min(100, Math.round(rawQualityScore)))
+    : isClearImage
+      ? 80
+      : 28;
+
+  const qualityNote =
+    String(obj.imageQualityNote || '').trim() ||
+    (Array.isArray(rawQuality.reasons) && rawQuality.reasons[0]
+      ? String(rawQuality.reasons[0]).trim()
       : isClearImage
-        ? 'caution'
-        : 'caution';
+        ? ''
+        : isKn
+          ? 'ಚಿತ್ರದಲ್ಲಿ ಎಲೆಯ ವಿವರಗಳು ಸ್ಪಷ್ಟವಾಗಿ ಕಾಣಿಸುತ್ತಿಲ್ಲ. ದಯವಿಟ್ಟು ನೈಜ ಸಸ್ಯದ ಎಲೆಯ ಹತ್ತಿರದ ಫೋಟೋವನ್ನು ಅಪ್‌ಲೋಡ್ ಮಾಡಿ.'
+          : 'The image does not show leaf details clearly enough. Please upload a close-up photo of the actual plant.');
+
+  const imageQuality = {
+    passed: isClearImage,
+    score: qualityScore,
+    label:
+      String(rawQuality.label || '').trim() ||
+      (isClearImage
+        ? isKn
+          ? 'ಉತ್ತಮ ಫೋಟೋ ಗುಣಮಟ್ಟ'
+          : 'Good photo quality'
+        : isKn
+          ? 'ಸುಧಾರಣೆ ಅಗತ್ಯವಿದೆ'
+          : 'Needs improvement'),
+    likelyPlantOrLeaf:
+      typeof rawQuality.likelyPlantOrLeaf === 'boolean' ? rawQuality.likelyPlantOrLeaf : isClearImage,
+    issueType: String(rawQuality.issueType || (isClearImage ? 'ok' : 'unclear')).trim(),
+    reasons: asStringArray(rawQuality.reasons, qualityNote ? [qualityNote] : []),
+  };
+
+  const statusTone = !isClearImage
+    ? 'caution'
+    : obj.statusTone === 'healthy' || obj.statusTone === 'warning' || obj.statusTone === 'caution'
+      ? obj.statusTone
+      : 'caution';
+
+  if (!isClearImage) {
+    return {
+      isDemo: false,
+      isVerifiedDatabase: false,
+      provider: meta.provider,
+      model: meta.model,
+      analyzedFileName: meta.fileName,
+      isClearImage: false,
+      imageQuality,
+      imageQualityNote: qualityNote,
+      plantName: '',
+      possibleDisease: String(
+        obj.possibleDisease ||
+          (isKn
+            ? 'ನಿರ್ಧರಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ — ಫೋಟೋವನ್ನು ಸುಧಾರಿಸಬೇಕಾಗಿದೆ'
+            : 'Unable to determine — photo needs improvement')
+      ).trim(),
+      diseaseConfidence: null,
+      confidence: 0,
+      confidenceLabel: String(
+        obj.confidenceLabel ||
+          (isKn ? 'ರೋಗ ಅಂದಾಜು ತಡೆಹಿಡಿಯಲಾಗಿದೆ' : 'Diagnosis withheld — improve photo first')
+      ).trim(),
+      statusTone: 'caution',
+      severity: String(
+        obj.severity || (isKn ? 'ಫೋಟೋವನ್ನು ಸುಧಾರಿಸಬೇಕಾಗಿದೆ' : 'Photo needs improvement')
+      ).trim(),
+      summary: qualityNote,
+      uncertaintyNote: isKn
+        ? 'ಚಿತ್ರದ ಗುಣಮಟ್ಟದ ಅಂಕವು ಫೋಟೋ ಸ್ಪಷ್ಟತೆಯನ್ನು ಮಾತ್ರ ತೋರಿಸುತ್ತದೆ, ರೋಗದ ಖಚಿತತೆಯನ್ನಲ್ಲ.'
+        : 'Image quality is tracked separately from disease confidence. No disease diagnosis was guessed from this photo.',
+      dependsOnContext: false,
+      contextPromptReason: '',
+      symptoms: [],
+      alternativePossibilities: [],
+      treatment: null,
+      expertReminder: isKn
+        ? 'ಸ್ಪಷ್ಟವಾದ ನೈಜ ಸಸ್ಯದ ಫೋಟೋವನ್ನು ಅಪ್‌ಲೋಡ್ ಮಾಡಿದ ಅಥವಾ ಕ್ರಾಪ್ ಮಾಡಿದ ನಂತರವೇ ರೋಗನಿರ್ಣಯವನ್ನು ತೋರಿಸಲಾಗುತ್ತದೆ.'
+        : 'PlantCare AI does not invent a disease diagnosis or treatment plan when photo quality checks fail.',
+    };
+  }
 
   const rawTreatment = obj.treatment && typeof obj.treatment === 'object' ? obj.treatment : {};
   const rawSafety =
@@ -63,27 +140,26 @@ export function normalizeAnalysisResult(raw, meta) {
 
   return {
     isDemo: false,
-    isVerifiedDatabase: false,
+    isVerifiedDatabase: Boolean(obj.hasVerifiedTreatment),
+    hasVerifiedTreatment: Boolean(obj.hasVerifiedTreatment),
+    isUncertainResult:
+      typeof obj.isUncertainResult === 'boolean' ? obj.isUncertainResult : confidence < 55,
+    verifiedSource: String(obj.verifiedSource || '').trim(),
     provider: meta.provider,
     model: meta.model,
     analyzedFileName: meta.fileName,
-    isClearImage,
-    imageQualityNote: String(obj.imageQualityNote || '').trim(),
+    isClearImage: true,
+    imageQuality,
+    imageQualityNote: qualityNote,
     plantName: String(obj.plantName || 'Uncertain — plant not clearly identified').trim(),
     possibleDisease: String(
-      obj.possibleDisease ||
-        (isClearImage
-          ? 'Uncertain visual pattern — further inspection needed'
-          : 'Unable to determine — clearer photo needed')
+      obj.possibleDisease || 'Uncertain visual pattern — further inspection needed'
     ).trim(),
+    diseaseConfidence: confidence,
     confidence,
-    confidenceLabel: String(
-      obj.confidenceLabel || (isClearImage ? 'Visual estimate' : 'Unclear image')
-    ).trim(),
+    confidenceLabel: String(obj.confidenceLabel || 'Visual estimate').trim(),
     statusTone,
-    severity: String(
-      obj.severity || (isClearImage ? 'Monitor closely' : 'Retake photo recommended')
-    ).trim(),
+    severity: String(obj.severity || 'Monitor closely').trim(),
     summary: String(
       obj.summary ||
         'Visual screening completed. Treat this result as a possible diagnosis rather than a certainty.'
@@ -103,9 +179,7 @@ export function normalizeAnalysisResult(raw, meta) {
     alternativePossibilities: asStringArray(obj.alternativePossibilities),
     treatment: {
       immediateSteps: asStringArray(rawTreatment.immediateSteps, [
-        isClearImage
-          ? 'Monitor the plant over the next few days and isolate potted plants if symptoms appear to spread.'
-          : 'Take a sharper, well-lit close-up of 1–2 leaves before taking treatment actions.',
+        'Monitor the plant over the next few days and isolate potted plants if symptoms appear to spread.',
       ]),
       lowRiskOptions: asStringArray(rawTreatment.lowRiskOptions, [
         'Water at the soil line in the morning and maintain good airflow around foliage.',

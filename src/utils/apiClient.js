@@ -1,4 +1,4 @@
-import { validatePlantImageFile } from './fileValidation';
+import { validatePlantImageFile } from './fileValidation.js';
 
 export class PlantApiError extends Error {
   constructor(message, { status = 500, code = 'API_ERROR' } = {}) {

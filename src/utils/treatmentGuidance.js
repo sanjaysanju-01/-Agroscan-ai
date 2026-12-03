@@ -1,3 +1,50 @@
+import { CROP_GUIDE_DATA } from '../data/cropGuideData.js';
+import { buildCropGuideDetails, searchCropGuides } from './cropGuideBuilder.js';
+
+const CROP_SEARCH_ALIASES = {
+  pepper: 'chili',
+  'pepper bell': 'chili',
+  bell: 'chili',
+  corn: 'maize',
+  grape: 'grapes',
+  squash: 'cucumber',
+};
+
+function cleanCropCandidate(rawName = '') {
+  return String(rawName || '')
+    .replace(/\(.*?\)/g, ' ')
+    .replace(/-like\b/gi, ' ')
+    .replace(/\bfoliage\b|\bleaf\b|\bplant\b/gi, ' ')
+    .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
+    .trim();
+}
+
+function findVerifiedCropGuide(plantType = '', detectedPlantName = '', language = 'en') {
+  const candidates = [cleanCropCandidate(plantType), cleanCropCandidate(detectedPlantName)].filter(
+    (c) => c.length >= 3
+  );
+
+  for (const candidate of candidates) {
+    const directMatches = searchCropGuides(candidate, language);
+    if (directMatches.length > 0) {
+      return directMatches[0];
+    }
+
+    const words = candidate.toLowerCase().split(/\s+/);
+    for (const word of words) {
+      const alias = CROP_SEARCH_ALIASES[word] || word;
+      if (alias.length >= 3) {
+        const aliasMatches = searchCropGuides(alias, language);
+        if (aliasMatches.length > 0) {
+          return aliasMatches[0];
+        }
+      }
+    }
+  }
+
+  return null;
+}
+
 /**
  * Builds contextual general guidance notes when a user shares their plant type
  * and location, without inventing dosages or region-specific legal claims.
@@ -72,4 +119,121 @@ export function buildContextualGuidance({
       : 'For severe or fast-spreading problems, consult your local agricultural extension service, master gardener program, or a certified plant specialist.';
 
   return { notes, extensionSuggestion };
+}
+
+/**
+ * Builds the Treatment and Care plan after a plant scan:
+ * - Never presents visual findings as confirmed diagnoses
+ * - Integrates verified crop-relevant care guidance from local datasets when matched
+ * - Never invents medicine names, doses, spray schedules, or cure guarantees
+ * - Suppresses unverified product suggestions and falls back to general care steps
+ *   whenever verified treatment info is unavailable or the result is uncertain.
+ */
+export function buildTreatmentAndCarePlan({
+  result,
+  plantType = '',
+  growingSetting = '',
+  location = '',
+  language = 'en',
+}) {
+  const isKn = language === 'kn';
+  if (!result) {
+    return {
+      isUncertainResult: true,
+      hasVerifiedTreatment: false,
+      showVerifiedProducts: false,
+      verifiedSourceLabel: '',
+      cropGuidance: { matched: false, cropName: '', tips: [], monitorTip: '', sourceLabel: '' },
+      generalCareFallback: [],
+    };
+  }
+
+  const isHealthy = result.statusTone === 'healthy';
+  const confidenceVal = Number(
+    result.diseaseConfidence !== null && result.diseaseConfidence !== undefined
+      ? result.diseaseConfidence
+      : result.confidence ?? 0
+  );
+  const patternUncertain = /uncertain|unconfirmed|pattern|not clearly identified|ಅನಿಶ್ಚಿತ|ಸಂಭಾವ್ಯ ಎಲೆ ಚುಕ್ಕೆ/i.test(
+    `${result.possibleDisease || ''} ${result.plantName || ''} ${result.confidenceLabel || ''}`
+  );
+  const isUncertainResult =
+    Boolean(result.isDemo) ||
+    Boolean(result.isUncertainResult) ||
+    (isHealthy ? confidenceVal < 50 : confidenceVal < 55 || patternUncertain);
+
+  const hasVerifiedDatasetMatch =
+    Boolean(result.kaggleGrounding?.matched) ||
+    Boolean(result.hasVerifiedTreatment) ||
+    Boolean(result.isVerifiedDatabase);
+
+  const hasVerifiedTreatment = isHealthy
+    ? !isUncertainResult && !result.isDemo
+    : !isUncertainResult && !result.isDemo && hasVerifiedDatasetMatch;
+
+  const matchedCrop = findVerifiedCropGuide(plantType, result.plantName, language);
+  const mappedEnvironment =
+    growingSetting === 'indoor'
+      ? 'greenhouse_indoor'
+      : growingSetting === 'edible'
+        ? 'open_field'
+        : '';
+
+  const cropDetails = matchedCrop
+    ? buildCropGuideDetails({
+        crop: matchedCrop,
+        location,
+        environment: mappedEnvironment,
+        language,
+      })
+    : null;
+
+  const cropGuidance = cropDetails
+    ? {
+        matched: true,
+        cropName: cropDetails.localizedName || cropDetails.name,
+        tips: (cropDetails.careTips || []).slice(0, 4),
+        monitorTip: cropDetails.monitoring?.whenToMonitor || '',
+        sourceLabel: `${CROP_GUIDE_DATA.sources.cropLibrary} · ${CROP_GUIDE_DATA.sources.soilHealth}`,
+      }
+    : {
+        matched: false,
+        cropName: '',
+        tips: [],
+        monitorTip: '',
+        sourceLabel: '',
+      };
+
+  const rawProducts = Array.isArray(result.treatment?.productOptions)
+    ? result.treatment.productOptions
+    : [];
+
+  const showVerifiedProducts =
+    !isHealthy && hasVerifiedTreatment && !isUncertainResult && rawProducts.length > 0;
+
+  const generalCareFallback = isKn
+    ? [
+        'ಎಲೆಗಳನ್ನು ಒದ್ದೆ ಮಾಡದೆ ಬೆಳಿಗ್ಗೆ ಸಮಯದಲ್ಲಿ ಸಸ್ಯದ ಬುಡಕ್ಕೆ (ಮಣ್ಣಿಗೆ) ಮಾತ್ರ ನೀರು ಹಾಕಿ.',
+        'ಗಿಡಗಳ ನಡುವೆ ಗಾಳಿಯಾಡುವ ಅಂತರ ಕಾಪಾಡಿ ಮತ್ತು ಅತಿಯಾದ ನೀರು ನಿಲ್ಲದಂತೆ ನೋಡಿ.',
+        'ತುಂಬಾ ಹಾನಿಗೊಳಗಾದ ಎಲೆಗಳನ್ನು ಶುದ್ಧ ಕತ್ತರಿಯಿಂದ ತೆಗೆದು ಕಸದ ಬುಟ್ಟಿಗೆ ಹಾಕಿ (ಕಾಂಪೋಸ್ಟ್ ಮಾಡಬೇಡಿ) ಹಾಗೂ ಕತ್ತರಿಯನ್ನು ಆಲ್ಕೋಹಾಲ್‌ನಿಂದ ಸ್ವಚ್ಛಗೊಳಿಸಿ.',
+        'ಖಚಿತ ರೋಗ ಗುರುತಿಸುವಿಕೆ ಮತ್ತು ಸುರಕ್ಷಿತ ಕ್ರಮಗಳಿಗಾಗಿ ಸ್ಥಳೀಯ ಕೃಷಿ ವಿಸ್ತರಣಾ ಕೇಂದ್ರ ಅಥವಾ ಸಸ್ಯ ತಜ್ಞರನ್ನು ಸಂಪರ್ಕಿಸಿ.',
+      ]
+    : [
+        'Water at the soil line early in the morning so foliage dries quickly rather than spraying leaves overhead.',
+        'Maintain good spacing and airflow around the canopy, and make sure pots or beds drain without standing water.',
+        'Prune only severely damaged leaves using clean pruners (wipe blades between plants) and discard trimmings in trash, not compost.',
+        'Inspect lower leaf undersides every few days and consult a local agricultural advisor before applying any crop chemicals.',
+      ];
+
+  return {
+    isUncertainResult,
+    hasVerifiedTreatment,
+    showVerifiedProducts,
+    verifiedSourceLabel:
+      result.kaggleGrounding?.sourceDataset ||
+      cropGuidance.sourceLabel ||
+      '',
+    cropGuidance,
+    generalCareFallback,
+  };
 }

@@ -16,7 +16,7 @@ import {
   searchKnowledgeBase,
 } from '../server/knowledgeBase.js';
 import { downloadKaggleDatasetFile, KaggleApiError } from '../server/kaggleClient.js';
-import { parsePlantVillageLabel } from '../server/localMlClient.js';
+import { buildGuidanceFromClassification, parsePlantVillageLabel } from '../server/localMlClient.js';
 import { answerPlantCareQuestion, generateLocalGroundedReply } from '../server/assistantClient.js';
 import { formatCropNameKn, formatDiseaseNameKn } from '../server/kannadaLocalization.js';
 
@@ -185,10 +185,20 @@ test('normalizeAnalysisResult handles unclear images honestly without guessing',
   const unclear = normalizeAnalysisResult(
     {
       isClearImage: false,
+      imageQuality: {
+        passed: false,
+        score: 24,
+        likelyPlantOrLeaf: false,
+        issueType: 'screenshot',
+        reasons: ['This appears to be a screenshot rather than a plant photo.'],
+      },
       imageQualityNote: 'Photo is too blurry to inspect leaf spots.',
       plantName: 'Uncertain — plant not clearly visible',
       possibleDisease: 'Unable to determine — clearer photo needed',
       confidence: 0,
+      treatment: {
+        immediateSteps: ['Should be stripped when unclear'],
+      },
     },
     { fileName: 'blurry.jpg', provider: 'gemini', model: 'gemini-2.5-flash' }
   );
@@ -196,6 +206,11 @@ test('normalizeAnalysisResult handles unclear images honestly without guessing',
   assert.equal(unclear.isDemo, false);
   assert.equal(unclear.isClearImage, false);
   assert.equal(unclear.confidence, 0);
+  assert.equal(unclear.diseaseConfidence, null);
+  assert.equal(unclear.imageQuality.passed, false);
+  assert.equal(unclear.imageQuality.score, 24);
+  assert.equal(unclear.treatment, null);
+  assert.deepEqual(unclear.symptoms, []);
   assert.match(unclear.possibleDisease, /Unable to determine/i);
 });
 
@@ -400,4 +415,60 @@ test('assistantClient uses scan context cautiously and avoids pretending to scan
   assert.equal(knReply.status, 200);
   assert.equal(knReply.json.reply.usedScanContext, true);
   assert.match(knReply.json.reply.answer, /ಸಂಭಾವ್ಯ ರೋಗನಿರ್ಣಯ/);
+});
+
+test('buildGuidanceFromClassification flags visible leaf lesions rather than reporting Looks Healthy', () => {
+  const kb = loadKaggleKnowledgeBase();
+
+  // Case 1: Uncertain 28% Pepper_bell_healthy while leaf visibly has brown lesions
+  const spottedLeafResult = buildGuidanceFromClassification({
+    parsedLabel: parsePlantVillageLabel('Pepper,_bell___healthy'),
+    topPred: { rawClass: 'Pepper,_bell___healthy', probability: 28 },
+    runnerUps: [
+      { rawClass: 'Cherry___healthy', probability: 22.8 },
+      { rawClass: 'Apple___Apple_scab', probability: 5.8 },
+      { rawClass: 'Apple___Black_rot', probability: 5.1 },
+    ],
+    topDiseasedPredictions: [
+      { rawClass: 'Apple___Apple_scab', probability: 5.8 },
+      { rawClass: 'Apple___Black_rot', probability: 5.1 },
+    ],
+    diseasedProbabilitySum: 24.5,
+    healthyProbabilitySum: 56.0,
+    backgroundProbability: 12.0,
+    sharpness: 65,
+    qualityMetrics: { foliageRatio: 0.62, centerFoliageRatio: 0.68, greenRatio: 0.52, meanLuminance: 128 },
+    lesionMetrics: { brownLesionRatio: 0.14, yellowChlorosisRatio: 0.01, whitePowderyRatio: 0.0, overallLesionRatio: 0.15 },
+    knowledgeBase: kb,
+    metadata: { valTop1Accuracy: 94.2 },
+    language: 'en',
+  });
+
+  assert.equal(spottedLeafResult.isClearImage, true);
+  assert.equal(spottedLeafResult.statusTone, 'warning');
+  assert.match(spottedLeafResult.possibleDisease, /Leaf Spot|Blight/i);
+  assert.doesNotMatch(spottedLeafResult.possibleDisease, /Looks Healthy/i);
+  assert.ok(spottedLeafResult.treatment.immediateSteps.length >= 2);
+  assert.deepEqual(spottedLeafResult.treatment.productOptions, []);
+  assert.equal(spottedLeafResult.isUncertainResult, true);
+
+  // Case 2: Strong healthy consensus (98.9% healthySum, 0.1% diseasedSum) stays Healthy
+  const trueHealthyResult = buildGuidanceFromClassification({
+    parsedLabel: parsePlantVillageLabel('Cherry___healthy'),
+    topPred: { rawClass: 'Cherry___healthy', probability: 46.5 },
+    runnerUps: [{ rawClass: 'Apple___healthy', probability: 24.0 }],
+    topDiseasedPredictions: [{ rawClass: 'Tomato___Late_blight', probability: 0.1 }],
+    diseasedProbabilitySum: 0.1,
+    healthyProbabilitySum: 98.9,
+    backgroundProbability: 1.0,
+    sharpness: 80,
+    qualityMetrics: { foliageRatio: 0.72, centerFoliageRatio: 0.78, greenRatio: 0.66, meanLuminance: 122 },
+    lesionMetrics: { brownLesionRatio: 0.055, yellowChlorosisRatio: 0.005, whitePowderyRatio: 0.023, overallLesionRatio: 0.082 },
+    knowledgeBase: kb,
+    metadata: { valTop1Accuracy: 94.2 },
+    language: 'en',
+  });
+
+  assert.equal(trueHealthyResult.statusTone, 'healthy');
+  assert.match(trueHealthyResult.possibleDisease, /Healthy/i);
 });

@@ -2,11 +2,14 @@ import { useState } from 'react';
 import {
   AlertTriangle,
   Bug,
+  Camera,
   CheckCircle2,
+  Crop,
   Droplets,
   FlaskConical,
   HelpCircle,
   HeartHandshake,
+  ImagePlus,
   Info,
   MapPin,
   Mic,
@@ -16,33 +19,211 @@ import {
   ShieldCheck,
   Sparkles,
   Sprout,
+  Sun,
   UserCheck,
   Utensils,
 } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { TRANSLATIONS } from '../i18n/translations';
-import { buildContextualGuidance } from '../utils/treatmentGuidance';
+import {
+  buildContextualGuidance,
+  buildTreatmentAndCarePlan,
+} from '../utils/treatmentGuidance';
 import './ResultsSection.css';
 
 export default function ResultsSection({
   result,
   previewUrl,
+  isCropped = false,
+  initialPlantType = '',
   onReset,
+  onChooseAnother,
+  onCropImage,
+  onRetakePhoto,
+  onResetToOriginal,
   onAskAssistant,
   resultsRef,
+  embedded = false,
 }) {
   const { language } = useLanguage();
   const t = TRANSLATIONS[language].results;
+  const tScanner = TRANSLATIONS[language].scanner;
 
-  const [plantTypeInput, setPlantTypeInput] = useState('');
+  const [plantTypeInput, setPlantTypeInput] = useState(() => initialPlantType || '');
   const [growingSetting, setGrowingSetting] = useState('');
   const [locationInput, setLocationInput] = useState('');
 
   if (!result) return null;
 
+  const needsImprovement = result.isClearImage === false || result.imageQuality?.passed === false;
+
+  if (needsImprovement) {
+    const qualityScore = Number.isFinite(Number(result.imageQuality?.score))
+      ? Math.max(0, Math.min(100, Math.round(Number(result.imageQuality.score))))
+      : 28;
+    const reasonText =
+      result.imageQuality?.reasons?.[0] ||
+      result.imageQualityNote ||
+      result.summary ||
+      t.unclearFallback;
+
+    return (
+      <section
+        id={embedded ? undefined : 'results'}
+        ref={resultsRef}
+        tabIndex={-1}
+        className={`section results-section animate-in ${embedded ? 'is-embedded' : ''}`}
+        aria-labelledby={embedded ? undefined : 'results-heading'}
+      >
+        <div className="container">
+          <div className="results-shell photo-improvement-shell">
+            <div className="results-topbar">
+              <div className="results-badges">
+                <span className="demo-badge">
+                  <AlertTriangle size={15} aria-hidden="true" />
+                  {t.improvementBadge}
+                </span>
+                {isCropped && <span className="database-badge">{tScanner.croppedBadge}</span>}
+              </div>
+
+              <div className="results-top-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={onChooseAnother || onReset}
+                >
+                  <ImagePlus size={16} aria-hidden="true" />
+                  {t.chooseAnotherBtn}
+                </button>
+              </div>
+            </div>
+
+            <div className="results-hero-grid">
+              <div className="results-thumb-wrap">
+                {previewUrl && (
+                  <img
+                    src={previewUrl}
+                    alt={result.analyzedFileName}
+                    className="results-thumb"
+                  />
+                )}
+                <p className="results-filename">
+                  {t.checkedPrefix} {result.analyzedFileName}
+                </p>
+              </div>
+
+              <div className="results-summary-col">
+                <h2 id={embedded ? undefined : 'results-heading'} className="results-disease-title">
+                  {t.improvementTitle}
+                </h2>
+                <p className="improvement-subtitle">{t.improvementSubtitle}</p>
+
+                <div className="unclear-image-banner" role="alert">
+                  <AlertTriangle size={18} aria-hidden="true" />
+                  <div>
+                    <strong>{t.unclearLead}</strong> {reasonText}
+                  </div>
+                </div>
+
+                <div
+                  className="confidence-box is-quality-box"
+                  aria-label={`${t.imageQualityScoreLabel}: ${qualityScore}%`}
+                >
+                  <div className="confidence-header">
+                    <span className="confidence-label">{t.imageQualityScoreLabel}</span>
+                    <span className="confidence-value quality-score-value">
+                      {qualityScore}/100
+                      {result.imageQuality?.label ? ` · ${result.imageQuality.label}` : ''}
+                    </span>
+                  </div>
+                  <div
+                    className="confidence-track"
+                    role="progressbar"
+                    aria-valuenow={qualityScore}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                  >
+                    <div
+                      className="confidence-fill tone-caution"
+                      style={{ width: `${qualityScore}%` }}
+                    />
+                  </div>
+                  <p className="confidence-note">{t.diseaseConfidenceWithheld}</p>
+                </div>
+
+                <div className="improvement-tips-card" aria-label={t.improvementTipsHeading}>
+                  <div className="improvement-tips-head">
+                    <Sun size={16} aria-hidden="true" />
+                    <span>{t.improvementTipsHeading}</span>
+                  </div>
+                  <ul className="improvement-tips-list">
+                    {tScanner.framingTips.map((tip) => (
+                      <li key={tip}>
+                        <CheckCircle2 size={15} aria-hidden="true" />
+                        <span>{tip}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className="improvement-actions">
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={onChooseAnother || onReset}
+                  >
+                    <ImagePlus size={16} aria-hidden="true" />
+                    {t.chooseAnotherBtn}
+                  </button>
+
+                  {onCropImage && previewUrl && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={onCropImage}
+                    >
+                      <Crop size={16} aria-hidden="true" />
+                      {t.cropCurrentBtn}
+                    </button>
+                  )}
+
+                  {onRetakePhoto && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={onRetakePhoto}
+                    >
+                      <Camera size={16} aria-hidden="true" />
+                      {t.retakeCameraBtn}
+                    </button>
+                  )}
+
+                  {isCropped && onResetToOriginal && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      onClick={onResetToOriginal}
+                    >
+                      <RotateCcw size={16} aria-hidden="true" />
+                      {t.restoreOriginalBtn}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
   const isHealthy = result.statusTone === 'healthy';
   const treatment = result.treatment || {};
   const hasProducts = Array.isArray(treatment.productOptions) && treatment.productOptions.length > 0;
+  const displayConfidence =
+    result.diseaseConfidence !== null && result.diseaseConfidence !== undefined
+      ? result.diseaseConfidence
+      : result.confidence ?? 0;
 
   const { notes: contextNotes, extensionSuggestion } = buildContextualGuidance({
     plantType: plantTypeInput,
@@ -52,13 +233,21 @@ export default function ResultsSection({
     language,
   });
 
+  const carePlan = buildTreatmentAndCarePlan({
+    result,
+    plantType: plantTypeInput,
+    growingSetting,
+    location: locationInput,
+    language,
+  });
+
   return (
     <section
-      id="results"
+      id={embedded ? undefined : 'results'}
       ref={resultsRef}
       tabIndex={-1}
-      className="section results-section animate-in"
-      aria-labelledby="results-heading"
+      className={`section results-section animate-in ${embedded ? 'is-embedded' : ''}`}
+      aria-labelledby={embedded ? undefined : 'results-heading'}
     >
       <div className="container">
         <div className="results-shell">
@@ -147,24 +336,24 @@ export default function ResultsSection({
 
               <div
                 className="confidence-box"
-                aria-label={`${t.confidenceLabel}: ${result.confidence}%`}
+                aria-label={`${t.confidenceLabel}: ${displayConfidence}%`}
               >
                 <div className="confidence-header">
                   <span className="confidence-label">{t.confidenceLabel}</span>
                   <span className="confidence-value">
-                    {result.confidence}% · {result.confidenceLabel}
+                    {displayConfidence}% · {result.confidenceLabel}
                   </span>
                 </div>
                 <div
                   className="confidence-track"
                   role="progressbar"
-                  aria-valuenow={result.confidence}
+                  aria-valuenow={displayConfidence}
                   aria-valuemin={0}
                   aria-valuemax={100}
                 >
                   <div
                     className={`confidence-fill tone-${result.statusTone}`}
-                    style={{ width: `${result.confidence}%` }}
+                    style={{ width: `${displayConfidence}%` }}
                   />
                 </div>
                 <p className="confidence-note">
@@ -193,14 +382,75 @@ export default function ResultsSection({
             </ul>
           </article>
 
-          <div className="treatment-section">
+          <div className="treatment-section" aria-labelledby="treatment-and-care-heading">
             <div className="treatment-header">
-              <div>
-                <span className="treatment-eyebrow">{t.treatmentEyebrow}</span>
-                <h3 className="treatment-title">{t.treatmentTitle}</h3>
-                <p className="treatment-subtitle">{t.treatmentSubtitle}</p>
+              <div className="treatment-header-top">
+                <div>
+                  <span className="treatment-eyebrow">{t.treatmentEyebrow}</span>
+                  <h3 id="treatment-and-care-heading" className="treatment-title">
+                    {t.treatmentTitle}
+                  </h3>
+                </div>
+                <span
+                  className={`care-status-pill ${
+                    carePlan.hasVerifiedTreatment && !carePlan.isUncertainResult
+                      ? 'is-verified'
+                      : 'is-general'
+                  }`}
+                >
+                  {carePlan.hasVerifiedTreatment && !carePlan.isUncertainResult ? (
+                    <ShieldCheck size={15} aria-hidden="true" />
+                  ) : (
+                    <Info size={15} aria-hidden="true" />
+                  )}
+                  {carePlan.hasVerifiedTreatment && !carePlan.isUncertainResult
+                    ? t.verifiedSourceBadge
+                    : t.generalCareOnlyBadge}
+                </span>
               </div>
+              <p className="treatment-subtitle">{t.treatmentSubtitle}</p>
+              <p className="possible-only-note">
+                <AlertTriangle size={15} aria-hidden="true" />
+                <span>{t.possibleNotConfirmed}</span>
+              </p>
             </div>
+
+            {(!carePlan.hasVerifiedTreatment || carePlan.isUncertainResult) && (
+              <div className="care-uncertain-banner" role="note">
+                <AlertTriangle size={18} aria-hidden="true" />
+                <div>
+                  <strong>{t.unavailableOrUncertainTitle}</strong>
+                  <p>{t.unavailableOrUncertainBody}</p>
+                </div>
+              </div>
+            )}
+
+            {carePlan.cropGuidance.matched && (
+              <article className="crop-care-card">
+                <div className="card-heading-row">
+                  <span className="card-icon-badge" aria-hidden="true">
+                    <Sprout size={18} />
+                  </span>
+                  <h4 className="result-card-title">
+                    {t.cropCareTitle(carePlan.cropGuidance.cropName)}
+                  </h4>
+                </div>
+                <ul className="symptoms-list">
+                  {carePlan.cropGuidance.tips.map((tip) => (
+                    <li key={tip}>
+                      <CheckCircle2 size={18} aria-hidden="true" />
+                      <span>{tip}</span>
+                    </li>
+                  ))}
+                </ul>
+                {carePlan.cropGuidance.monitorTip && (
+                  <p className="crop-care-monitor">{carePlan.cropGuidance.monitorTip}</p>
+                )}
+                <p className="crop-care-source">
+                  {t.cropCareSourcePrefix} <code>{carePlan.cropGuidance.sourceLabel}</code>
+                </p>
+              </article>
+            )}
 
             <div className="context-prompt-card" aria-labelledby="tailor-guidance-heading">
               <div className="context-prompt-top">
@@ -318,7 +568,7 @@ export default function ResultsSection({
                 <h4 className="result-card-title">{t.productsTitle}</h4>
               </div>
 
-              {hasProducts ? (
+              {carePlan.showVerifiedProducts ? (
                 <>
                   <p className="result-card-intro">{t.productsIntro}</p>
                   <div className="product-options-grid">
@@ -333,8 +583,11 @@ export default function ResultsSection({
                   <p className="product-compliance-note">{t.productsCompliance}</p>
                 </>
               ) : (
-                <p className="result-card-intro no-spray-note">{t.noSprayNote}</p>
+                <p className="result-card-intro no-spray-note">
+                  {isHealthy ? t.noSprayNote : t.unavailableOrUncertainBody}
+                </p>
               )}
+              <p className="no-medicine-disclaimer">{t.noMedicineGuaranteeNote}</p>
             </article>
 
             {treatment.safetyGuidance && (

@@ -7,13 +7,40 @@ import {
   getNextFacingMode,
   isCameraApiSupported,
 } from '../src/utils/cameraSupport.js';
-import { buildContextualGuidance } from '../src/utils/treatmentGuidance.js';
+import {
+  buildContextualGuidance,
+  buildTreatmentAndCarePlan,
+} from '../src/utils/treatmentGuidance.js';
 import {
   getFriendlySpeechError,
   getSpeechLocale,
   isSpeechRecognitionSupported,
   isSpeechSynthesisSupported,
 } from '../src/utils/voiceSupport.js';
+import {
+  clearScanHistory,
+  createScanHistoryEntry,
+  deleteScanHistoryItem,
+  isPlantNameIdentified,
+  loadScanHistory,
+  saveScanHistoryItem,
+} from '../src/utils/scanHistoryStorage.js';
+import {
+  buildQualityFailureResult,
+  evaluateImageQualityFromPixels,
+} from '../src/utils/imageQualityCheck.js';
+import {
+  buildCropGuideDetails,
+  evaluateSoilQuickCheck,
+  getAllCropGuides,
+  getLocalizedCropName,
+  searchCropGuides,
+} from '../src/utils/cropGuideBuilder.js';
+import {
+  describeSoilPhotoFromPixels,
+  evaluateSoilFertility,
+  validateSoilInputs,
+} from '../src/utils/soilScanner.js';
 import { TRANSLATIONS } from '../src/i18n/translations.js';
 
 test('validatePlantImageFile accepts JPG, PNG, and WEBP files within size limit', () => {
@@ -169,4 +196,330 @@ test('TRANSLATIONS has complete matching English and Kannada keys and localized 
   });
   assert.equal(knGuidance.notes.length, 3);
   assert.match(knGuidance.extensionSuggestion, /ಬೆಂಗಳೂರು/);
+});
+
+function createMemoryStorage() {
+  const store = new Map();
+  return {
+    getItem(key) {
+      return store.has(key) ? store.get(key) : null;
+    },
+    setItem(key, value) {
+      store.set(key, String(value));
+    },
+    removeItem(key) {
+      store.delete(key);
+    },
+  };
+}
+
+test('isPlantNameIdentified detects identified vs unknown plant names', () => {
+  assert.equal(isPlantNameIdentified('Tomato'), true);
+  assert.equal(isPlantNameIdentified('ಟೊಮೇಟೊ (Tomato)'), true);
+  assert.equal(isPlantNameIdentified(''), false);
+  assert.equal(isPlantNameIdentified('Unknown plant'), false);
+  assert.equal(isPlantNameIdentified('Unidentified'), false);
+});
+
+test('scanHistoryStorage saves, sorts, loads, and deletes scans on-device', async () => {
+  const localStorage = createMemoryStorage();
+
+  const initial = await loadScanHistory({ indexedDB: null, localStorage });
+  assert.deepEqual(initial, []);
+
+  const olderAnalysis = getDemoAnalysisForInput({
+    sampleId: 'early-blight',
+    fileName: 'tomato-leaf-sample.jpg',
+    language: 'en',
+  });
+  const newerAnalysis = {
+    ...getDemoAnalysisForInput({
+      sampleId: 'healthy',
+      fileName: 'garden-leaf.jpg',
+      language: 'kn',
+    }),
+    plantName: 'Unknown plant',
+    confidence: 91,
+  };
+
+  const olderEntry = createScanHistoryEntry({
+    id: 'scan-older',
+    analysisResult: olderAnalysis,
+    photoDataUrl: 'data:image/jpeg;base64,OLD',
+    thumbnailDataUrl: 'data:image/jpeg;base64,OLD_THUMB',
+    language: 'en',
+    scannedAt: '2026-12-01T10:00:00.000Z',
+  });
+  const newerEntry = createScanHistoryEntry({
+    id: 'scan-newer',
+    analysisResult: newerAnalysis,
+    photoDataUrl: 'data:image/jpeg;base64,NEW',
+    thumbnailDataUrl: 'data:image/jpeg;base64,NEW_THUMB',
+    language: 'kn',
+    scannedAt: '2026-12-02T12:30:00.000Z',
+  });
+
+  await saveScanHistoryItem(olderEntry, { indexedDB: null, localStorage });
+  const afterBoth = await saveScanHistoryItem(newerEntry, { indexedDB: null, localStorage });
+
+  assert.equal(afterBoth.length, 2);
+  assert.equal(afterBoth[0].id, 'scan-newer');
+  assert.equal(afterBoth[0].plantName, '');
+  assert.equal(afterBoth[0].confidence, 91);
+  assert.equal(afterBoth[0].photoDataUrl, 'data:image/jpeg;base64,NEW');
+  assert.equal(afterBoth[1].id, 'scan-older');
+  assert.match(afterBoth[1].plantName, /Tomato/i);
+  assert.ok(afterBoth[1].analysis.treatment.immediateSteps.length >= 2);
+
+  const afterDelete = await deleteScanHistoryItem('scan-newer', { indexedDB: null, localStorage });
+  assert.equal(afterDelete.length, 1);
+  assert.equal(afterDelete[0].id, 'scan-older');
+
+  const afterClear = await clearScanHistory({ indexedDB: null, localStorage });
+  assert.deepEqual(afterClear, []);
+  assert.deepEqual(await loadScanHistory({ indexedDB: null, localStorage }), []);
+});
+
+test('history translations clearly mark results as possible diagnoses in en and kn', () => {
+  assert.match(TRANSLATIONS.en.history.disclaimerBanner, /possible diagnoses.*(never|not) confirmed/i);
+  assert.match(TRANSLATIONS.en.history.possibleDiagnosisTag, /possible diagnosis.*not confirmed/i);
+  assert.match(TRANSLATIONS.kn.history.disclaimerBanner, /ಸಂಭಾವ್ಯ/);
+  assert.match(TRANSLATIONS.kn.history.possibleDiagnosisTag, /ಖಚಿತವಲ್ಲ/);
+});
+
+function makePixelBuffer(width, height, fillFn) {
+  const buf = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const [r, g, b] = fillFn(x, y);
+      const idx = (y * width + x) * 4;
+      buf[idx] = r;
+      buf[idx + 1] = g;
+      buf[idx + 2] = b;
+      buf[idx + 3] = 255;
+    }
+  }
+  return buf;
+}
+
+test('evaluateImageQualityFromPixels detects clear leaves vs screenshots, collages, and small leaves', () => {
+  const w = 64;
+  const h = 64;
+
+  // Textured close-up botanical leaf image
+  const leafPixels = makePixelBuffer(w, h, (x, y) => {
+    const vein = (x + y) % 5 === 0 ? 22 : 0;
+    return [46 + ((x * 3) % 18), 118 + vein, 44 + ((y * 2) % 14)];
+  });
+  const leafQuality = evaluateImageQualityFromPixels({
+    pixels: leafPixels,
+    width: w,
+    height: h,
+    naturalWidth: 800,
+    naturalHeight: 600,
+    fileName: 'tomato-leaf.jpg',
+    language: 'en',
+  });
+  assert.equal(leafQuality.passed, true);
+  assert.equal(leafQuality.likelyPlantOrLeaf, true);
+  assert.equal(leafQuality.issueType, 'ok');
+  assert.ok(leafQuality.score >= 70);
+
+  // Screenshot / webpage image with flat white background and dark header band
+  const screenshotPixels = makePixelBuffer(w, h, (x, y) => {
+    if (y >= 8 && y <= 14) return [24, 34, 48];
+    if (y >= 26 && y <= 29) return [226, 232, 240];
+    return [248, 250, 252];
+  });
+  const screenshotQuality = evaluateImageQualityFromPixels({
+    pixels: screenshotPixels,
+    width: w,
+    height: h,
+    naturalWidth: 1280,
+    naturalHeight: 800,
+    fileName: 'Screenshot_2026.png',
+    language: 'kn',
+  });
+  assert.equal(screenshotQuality.passed, false);
+  assert.equal(screenshotQuality.issueType, 'screenshot');
+  assert.match(screenshotQuality.reasons[0], /ಸ್ಕ್ರೀನ್‌ಶಾಟ್/);
+
+  // Multi-panel collage with vertical and horizontal dividers
+  const collagePixels = makePixelBuffer(w, h, (x, y) => {
+    if (Math.abs(x - 32) <= 1 || Math.abs(y - 32) <= 1) return [255, 255, 255];
+    if (x < 31 && y < 31) return [60 + (x % 7), 125 + (y % 9), 55];
+    return [200, 195, 190];
+  });
+  const collageQuality = evaluateImageQualityFromPixels({
+    pixels: collagePixels,
+    width: w,
+    height: h,
+    naturalWidth: 800,
+    naturalHeight: 800,
+    fileName: 'leaves.jpg',
+  });
+  assert.equal(collageQuality.passed, false);
+  assert.equal(collageQuality.issueType, 'collage');
+
+  // Small distant leaf off-center on textured patio/soil
+  const smallLeafPixels = makePixelBuffer(w, h, (x, y) => {
+    const inLeaf = x >= 2 && x <= 18 && y >= 2 && y <= 16;
+    if (inLeaf) return [52 + (x % 5), 130 + (y % 7), 48];
+    const grain = (x * 17 + y * 23) % 28;
+    return [165 + grain, 165 + grain, 168 + grain];
+  });
+  const smallLeafQuality = evaluateImageQualityFromPixels({
+    pixels: smallLeafPixels,
+    width: w,
+    height: h,
+    naturalWidth: 1000,
+    naturalHeight: 800,
+    fileName: 'patio.jpg',
+  });
+  assert.equal(smallLeafQuality.passed, false);
+  assert.equal(smallLeafQuality.issueType, 'small_leaf');
+
+  // Failed quality result must keep diseaseConfidence null and omit diagnosis/treatment
+  const failureResult = buildQualityFailureResult({
+    quality: smallLeafQuality,
+    fileName: 'patio.jpg',
+    language: 'en',
+  });
+  assert.equal(failureResult.isClearImage, false);
+  assert.equal(failureResult.possibleDisease, null);
+  assert.equal(failureResult.diseaseConfidence, null);
+  assert.equal(failureResult.treatment, null);
+  assert.deepEqual(failureResult.symptoms, []);
+  assert.equal(failureResult.imageQuality.score, smallLeafQuality.score);
+});
+
+test('cropGuideBuilder searches verified crops in English & Kannada and evaluates soil checks', () => {
+  const all = getAllCropGuides();
+  assert.equal(all.length, 37);
+
+  const knSearch = searchCropGuides('ಟೊಮೇಟೊ', 'kn');
+  assert.ok(knSearch.some((c) => c.id === 'tomato'));
+  assert.match(getLocalizedCropName('Tomato', 'kn'), /ಟೊಮೇಟೊ/);
+
+  const missingSearch = searchCropGuides('NonExistentUnicornPlant', 'en');
+  assert.deepEqual(missingSearch, []);
+
+  const tomatoGuide = buildCropGuideDetails({
+    crop: knSearch[0],
+    location: 'Bengaluru',
+    environment: 'container_raised',
+    language: 'en',
+  });
+  assert.equal(tomatoGuide.sources.cropLibrary, 'abdulmaliklodhra/global-crop-disease-risk-prediction-and-solution');
+  assert.ok(tomatoGuide.problems.length >= 2);
+  assert.ok(tomatoGuide.soilChecks.length >= 3);
+  assert.ok(tomatoGuide.monitoring.whatToPhotograph.length >= 1);
+  assert.equal(tomatoGuide.environmentNotes.length, 2);
+
+  const soilFindings = evaluateSoilQuickCheck({
+    moisture: '15',
+    ph: '6.4',
+    drainage: 'dry',
+    language: 'en',
+  });
+  assert.equal(soilFindings.length, 3);
+  assert.match(soilFindings[0], /High Stress/i);
+});
+
+test('soilScanner validates inputs, never invents numbers, and labels measurement sources honestly', () => {
+  // Invalid bounds rejected
+  const invalid = validateSoilInputs({ ph: '14', moisture: '120', nitrogen: '-5' }, 'en');
+  assert.equal(invalid.valid, false);
+  assert.ok(invalid.errors.ph);
+  assert.ok(invalid.errors.moisture);
+  assert.ok(invalid.errors.nitrogen);
+
+  // Photo-only without numeric values requires a lab/kit test and marks visual estimate
+  const soilPixels = makePixelBuffer(16, 16, () => [120, 82, 56]);
+  const photoObs = describeSoilPhotoFromPixels({ pixels: soilPixels, width: 16, height: 16, language: 'en' });
+  assert.equal(photoObs.sourceTag, 'visual estimate');
+  assert.match(photoObs.limitationNote, /cannot reliably measure soil pH/i);
+
+  const photoOnlyEval = evaluateSoilFertility({ inputs: {}, photoEstimate: photoObs, language: 'en' });
+  assert.equal(photoOnlyEval.valid, true);
+  assert.equal(photoOnlyEval.report.needsLabTestNotice, true);
+  assert.equal(photoOnlyEval.report.parameters.length, 0);
+  assert.ok(photoOnlyEval.report.missingFields.length >= 6);
+  assert.match(photoOnlyEval.report.fertilizerDisclaimer, /does not prescribe unsupported/i);
+
+  // Sensor-measured values + crop context marked sensor-measured
+  const measured = evaluateSoilFertility({
+    inputs: {
+      crop: 'Tomato',
+      location: 'Bengaluru',
+      measurementSource: 'sensor-measured',
+      ph: '5.2',
+      moisture: '16',
+      temperature: '24',
+      soilType: 'red_laterite',
+      npkUnit: 'kg/ha',
+      nitrogen: '180',
+      phosphorus: '18',
+      potassium: '150',
+    },
+    language: 'kn',
+  });
+  assert.equal(measured.valid, true);
+  assert.equal(measured.report.needsLabTestNotice, false);
+  assert.equal(measured.report.parameters.find((p) => p.id === 'ph').sourceTag, 'sensor-measured');
+  assert.equal(measured.report.parameters.find((p) => p.id === 'soil_type').sourceTag, 'user-entered');
+  assert.ok(measured.report.concerns.length >= 2);
+  assert.match(measured.report.cropGuidance.cropName, /ಟೊಮೇಟೊ/);
+});
+
+test('buildTreatmentAndCarePlan surfaces verified crop guidance and hides products when uncertain', () => {
+  const uncertainPlan = buildTreatmentAndCarePlan({
+    result: {
+      isClearImage: true,
+      plantName: 'Tomato (visual estimate)',
+      possibleDisease: 'Possible Leaf Spot / Necrotic Blight (pattern)',
+      diseaseConfidence: 42,
+      statusTone: 'warning',
+      treatment: {
+        immediateSteps: ['Prune badly damaged lower leaves cleanly.'],
+        lowRiskOptions: ['Water at soil level in the morning.'],
+        productOptions: [{ category: 'Unverified spray should be withheld' }],
+      },
+      kaggleGrounding: { matched: false },
+    },
+    language: 'en',
+  });
+
+  assert.equal(uncertainPlan.isUncertainResult, true);
+  assert.equal(uncertainPlan.hasVerifiedTreatment, false);
+  assert.equal(uncertainPlan.showVerifiedProducts, false);
+  assert.equal(uncertainPlan.cropGuidance.matched, true);
+  assert.match(uncertainPlan.cropGuidance.cropName, /Tomato/i);
+  assert.ok(uncertainPlan.cropGuidance.tips.length >= 1);
+  assert.ok(uncertainPlan.generalCareFallback.length >= 3);
+
+  const verifiedPlanKn = buildTreatmentAndCarePlan({
+    result: {
+      isClearImage: true,
+      plantName: 'ಟೊಮೇಟೊ (Tomato)',
+      possibleDisease: 'Early blight',
+      diseaseConfidence: 82,
+      statusTone: 'warning',
+      hasVerifiedTreatment: true,
+      treatment: {
+        productOptions: [{ category: 'Copper / bio-control reference' }],
+      },
+      kaggleGrounding: {
+        matched: true,
+        sourceDataset: 'abdulmaliklodhra/global-crop-disease-risk-prediction-and-solution',
+      },
+    },
+    plantType: 'Tomato',
+    language: 'kn',
+  });
+
+  assert.equal(verifiedPlanKn.isUncertainResult, false);
+  assert.equal(verifiedPlanKn.hasVerifiedTreatment, true);
+  assert.equal(verifiedPlanKn.showVerifiedProducts, true);
+  assert.match(verifiedPlanKn.cropGuidance.cropName, /ಟೊಮೇಟೊ/);
 });

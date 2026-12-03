@@ -1,6 +1,6 @@
 .how-section {
-  background-color: var(--white);
-  border-bottom: 1px solid var(--cream-200);
+  background-color: var(--bg-base);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .steps-grid {
@@ -15,8 +15,8 @@
 .step-card {
   display: flex;
   flex-direction: column;
-  background: var(--cream-50);
-  border: 1px solid var(--sage-200);
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   padding: 1.75rem;
   box-shadow: var(--shadow-soft);
@@ -29,7 +29,7 @@
 .step-card:hover {
   transform: translateY(-3px);
   box-shadow: var(--shadow-hover);
-  border-color: var(--sage-300);
+  border-color: var(--border-strong);
 }
 
 .step-top {
@@ -46,20 +46,20 @@
   width: 48px;
   height: 48px;
   border-radius: 14px;
-  background: var(--sage-100);
-  border: 1px solid var(--sage-200);
-  color: var(--forest-900);
+  background: var(--mint-soft);
+  border: 1px solid var(--border-strong);
+  color: var(--mint-300);
 }
 
 .step-number {
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: var(--forest-700);
+  color: var(--accent-yellow);
   background: var(--accent-yellow-soft);
   border: 1px solid var(--accent-yellow-border);
-  padding: 0.25rem 0.7rem;
+  padding: 0.25rem 0.75rem;
   border-radius: var(--radius-pill);
 }
 
@@ -77,10 +77,10 @@
 .step-tip {
   margin-top: auto;
   padding-top: 0.85rem;
-  border-top: 1px dashed var(--sage-200);
+  border-top: 1px dashed var(--border-subtle);
   font-size: 0.86rem;
   font-weight: 600;
-  color: var(--forest-700);
+  color: var(--mint-300);
 }
 
 @media (max-width: 900px) {

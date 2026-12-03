@@ -1,8 +1,13 @@
 import { useEffect, useState } from 'react';
-import { Database, Droplets, Eye, Search, Wind } from 'lucide-react';
+import { CheckCircle2, Database, Droplets, Eye, Search, Sprout, Wind } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { TRANSLATIONS } from '../i18n/translations';
 import { fetchKnowledgeRecords } from '../utils/apiClient';
+import {
+  evaluateSoilQuickCheck,
+  getLocalizedCropName,
+  getSoilDatasetSummary,
+} from '../utils/cropGuideBuilder';
 import './LearnSection.css';
 
 const TIP_ICONS = {
@@ -11,16 +16,31 @@ const TIP_ICONS = {
   search: Search,
 };
 
-export default function LearnSection() {
+export default function LearnSection({
+  soilCropContext = '',
+  onOpenCropGuide,
+}) {
   const { language } = useLanguage();
   const t = TRANSLATIONS[language].learn;
+  const tSoil = t.soilChecker;
 
   const [query, setQuery] = useState('');
+  const [soilMoisture, setSoilMoisture] = useState('');
+  const [soilPh, setSoilPh] = useState('');
+  const [soilDrainage, setSoilDrainage] = useState('');
   const [kbState, setKbState] = useState({
     loaded: false,
     stats: null,
     records: [],
     error: '',
+  });
+
+  const soilDataset = getSoilDatasetSummary();
+  const soilFindings = evaluateSoilQuickCheck({
+    moisture: soilMoisture,
+    ph: soilPh,
+    drainage: soilDrainage,
+    language,
   });
 
   useEffect(() => {
@@ -114,6 +134,106 @@ export default function LearnSection() {
               </article>
             ))}
           </div>
+        </div>
+
+        <div id="soil-checker" className="soil-checker-block">
+          <div className="soil-checker-header">
+            <div>
+              <span className="kaggle-library-badge">
+                <Droplets size={14} aria-hidden="true" />
+                {tSoil.badge}
+              </span>
+              <h3 className="diseases-title">{tSoil.title}</h3>
+              <p className="diseases-subtitle">{tSoil.subtitle}</p>
+              <p className="soil-source-note">
+                {tSoil.sourcePrefix} <code>{soilDataset.source}</code> ({soilDataset.totalRows})
+              </p>
+            </div>
+
+            {onOpenCropGuide && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => onOpenCropGuide(soilCropContext)}
+              >
+                <Sprout size={16} aria-hidden="true" />
+                {tSoil.openCropGuideBtn}
+              </button>
+            )}
+          </div>
+
+          {soilCropContext && (
+            <p className="soil-crop-context-pill">
+              <Sprout size={15} aria-hidden="true" />
+              {tSoil.cropContextTag(getLocalizedCropName(soilCropContext, language))}
+            </p>
+          )}
+
+          <div className="soil-inputs-grid">
+            <div className="soil-field">
+              <label htmlFor="soil-moisture-input" className="soil-field-label">
+                {tSoil.moistureLabel}
+              </label>
+              <input
+                id="soil-moisture-input"
+                type="number"
+                min="0"
+                max="100"
+                step="0.5"
+                className="soil-field-input"
+                placeholder={tSoil.moisturePlaceholder}
+                value={soilMoisture}
+                onChange={(e) => setSoilMoisture(e.target.value)}
+              />
+            </div>
+
+            <div className="soil-field">
+              <label htmlFor="soil-ph-input" className="soil-field-label">
+                {tSoil.phLabel}
+              </label>
+              <input
+                id="soil-ph-input"
+                type="number"
+                min="3"
+                max="10"
+                step="0.1"
+                className="soil-field-input"
+                placeholder={tSoil.phPlaceholder}
+                value={soilPh}
+                onChange={(e) => setSoilPh(e.target.value)}
+              />
+            </div>
+
+            <div className="soil-field soil-field-wide">
+              <span className="soil-field-label">{tSoil.drainageLabel}</span>
+              <div className="soil-drainage-chips" role="group" aria-label={tSoil.drainageLabel}>
+                {tSoil.drainageOptions.map((opt) => (
+                  <button
+                    key={opt.id || 'skip'}
+                    type="button"
+                    className={`soil-chip ${soilDrainage === opt.id ? 'is-active' : ''}`}
+                    aria-pressed={soilDrainage === opt.id}
+                    onClick={() => setSoilDrainage(opt.id)}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {soilFindings.length > 0 ? (
+            <ul className="soil-findings-list" aria-live="polite">
+              {soilFindings.map((item) => (
+                <li key={item}>
+                  <CheckCircle2 size={16} aria-hidden="true" />
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="kb-empty-note">{tSoil.emptyPrompt}</p>
+          )}
         </div>
 
         {kbState.loaded && (
