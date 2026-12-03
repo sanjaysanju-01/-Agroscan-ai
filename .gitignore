@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.env
+.env.local
+data/kaggle/
+models/
+__pycache__/
+*.pyc
+*.log
