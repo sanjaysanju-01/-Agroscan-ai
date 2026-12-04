@@ -22,29 +22,29 @@ export async function fetchServiceHealth() {
   try {
     const response = await fetch('/api/health', { method: 'GET' });
     if (!response.ok) {
-      return {
-        reachable: false,
-        configured: false,
-        allowDemoFallback: false,
-        kaggle: { configured: false, loaded: false, stats: null },
-      };
-    }
-    const data = await response.json();
-    return {
-      reachable: true,
-      configured: Boolean(data.configured),
-      provider: data.provider || 'openai',
-      model: data.model || '',
-      allowDemoFallback: Boolean(data.allowDemoFallback),
-      kaggle: data.kaggle || { configured: false, loaded: false, stats: null },
-    };
-  } catch {
     return {
       reachable: false,
       configured: false,
       allowDemoFallback: false,
       kaggle: { configured: false, loaded: false, stats: null },
     };
+  }
+  const data = await response.json();
+  return {
+    reachable: true,
+    configured: Boolean(data.configured),
+    provider: data.provider || 'openai',
+    model: data.model || '',
+    allowDemoFallback: Boolean(data.allowDemoFallback),
+    kaggle: data.kaggle || { configured: false, loaded: false, stats: null },
+  };
+} catch {
+  return {
+    reachable: false,
+    configured: false,
+    allowDemoFallback: false,
+    kaggle: { configured: false, loaded: false, stats: null },
+  };
   }
 }
 

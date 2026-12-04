@@ -6,7 +6,11 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { getServerConfig, loadDotEnv } from '../server/env.js';
 import { validateAnalyzeImagePayload } from '../server/validation.js';
-import { AiServiceError, analyzePlantWithAI, normalizeAnalysisResult } from '../server/aiClient.js';
+import {
+  AiServiceError,
+  analyzePlantWithAI,
+  normalizeAnalysisResult,
+} from '../server/aiClient.js';
 import { createRequestHandler } from '../server/index.js';
 import {
   buildPromptReferenceContext,

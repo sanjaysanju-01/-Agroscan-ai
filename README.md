@@ -1,85 +1,115 @@
-# PlantCare AI
+# AgroScan AI — Smart Farming, Healthy Crops
 
-A responsive full-stack web application for **PlantCare AI**, centered around a **Scan a Plant** camera and photo scanner that sends leaf photos through a secure backend API to a configurable vision-capable AI service (`OpenAI Vision` by default, or `Google Gemini Vision`) and displays honest, beginner-friendly screening and care guidance.
+**AgroScan AI** is a bilingual (**English & Kannada / ಕನ್ನಡ**) plant disease screening and farmer decision-support application built with **Streamlit + PyTorch** (`streamlit_app.py`), alongside a complementary **React + Node.js** web interface (`src/` and `server/`).
 
-## Architecture Overview
+## Key Features
 
-- **Frontend (`src/`)**: React + Vite responsive UI with live camera capture (`getUserMedia` requested only when the user taps **“Open camera”**), leaf positioning guide, drag-and-drop/file upload (`JPG`, `PNG`, `WEBP` up to `10 MB`), loading/retry/error states, and structured treatment & safety cards. The frontend calls `/api/health` and `/api/analyze-plant` and **never** receives or stores API keys.
-- **Backend API (`server/`)**: Node.js HTTP server (`server/index.js`) that loads `.env` from the project root via `server/env.js` and exposes:
-  - `GET /api/health` — reports whether an AI provider is configured (without exposing secrets).
-  - `POST /api/analyze-plant` — validates uploaded/captured image MIME type, size, and magic bytes, then calls the configured AI vision provider.
+- **AgroScan AI Leaf Disease Scanner (`agroscan_ml.py`, `streamlit_app.py`)**: Real leaf screening using a local trained **PyTorch ResNet-34** PlantVillage model (`models/best_resnet34_plantdisease.pth`, 39 classes across 14 crops plus background/blurry-image checks) with zero invented certainty.
+- **Treatment and Find Nearby (`farm_supplies.py`, `streamlit_app.py`)**: Guided post-scan workflow requiring confirmed crop & Karnataka location, showing only verified Indian **PPQS / CIB&RC** active ingredients, label-approved crop/target, Pre-Harvest Interval (PHI), **ICAR** protective gear (PPE) & cultural IPM tips, or `"No verified pesticide recommendation available"` when missing/unverified — strictly separated from nearby shop listings.
+- **AgroTraffic (`agrotraffic.py`)**: Three-colour visual plant health indicator (Green / Yellow / Red) directly driven by verified model output and visual analysis.
+- **AgroSignal AI (`agrosignal.py`)**: Visual plant stress fingerprint extraction stored in local SQLite (`data/agrosignal_history.db`, auto-created at runtime) for tracking leaf recovery across dates, plus optional labeled simulated demo records.
+- **AgroInvisible (`agroinvisible.py`)**: Before-and-after leaf image comparison with subtle stress heatmaps.
+- **Live Karnataka Weather & Field Check-In (`weather_checkin.py`)**: Live headquarters weather and short forecasts for all **31 Karnataka districts** using Open-Meteo geocoding & forecast APIs, plus mobile-friendly TTS audio readout and field monitoring notes.
+- **Find Farm Supplies Nearby (`farm_supplies.py`)**: Search real agricultural input shops across Karnataka via OpenStreetMap Nominatim, with connected-only inventory checks (`Call to confirm` when live partner stock is unavailable or stale) and PPQS/CIB&RC banned/restricted product verification.
+- **AgroGuide AI & Voice Assistant (`agroguide.py`, `voice_assistant.py`)**: Scan-aware bilingual assistant grounded in Kaggle crop-disease guidance and optional OpenAI / Gemini cloud synthesis, plus Kannada/English voice playback.
 
-## Vision Providers & Local Kaggle ML Model
+---
 
-PlantCare AI supports **two ways** to run real plant disease screening (`AI_PROVIDER=auto` by default):
+## Prerequisites
 
-1. **Local Kaggle-Trained ResNet-34 Model (`local-kaggle-ml`, active automatically when no cloud API key is set):**
-   - Uses `KAGGLE_API_TOKEN` in `.env` to download the PlantVillage ResNet-34 checkpoint (`39` classes across `14` crops + background detection) and PlantVillage validation images (`npm run sync:kaggle-model`), plus curated Kaggle crop-disease symptom & control datasets (`npm run sync:kaggle`).
-   - Runs locally on Python 3.13 + PyTorch with **no OpenAI or Gemini API key required**.
-2. **Cloud Vision AI (`openai` or `gemini`, optional):**
-   - Set `OPENAI_API_KEY` (or `GEMINI_API_KEY`) in `.env` if you want to use a cloud multimodal LLM instead.
+- **Python 3.13** (recommended) with `pip`
+- **Node.js 20+** (optional, only if running the companion Vite + Express full-stack interface or downloading Kaggle assets via `npm` scripts)
+- Trained model weights at `models/best_resnet34_plantdisease.pth` and optional Kaggle reference CSVs in `data/kaggle/` (gitignored; see setup below)
 
-### 1. Install dependencies
-```bash
-npm install
+---
+
+## Running the AgroScan AI Streamlit App (Primary UI)
+
+### 1. Install Python Dependencies
+```powershell
+pip install -r requirements.txt
 ```
-*(On Windows PowerShell if script execution policy blocks `npm.ps1`, use `npm.cmd` instead of `npm`.)*
+*(If multiple Python versions are installed on Windows, use `py -3.13 -m pip install -r requirements.txt`.)*
 
-### 2. Optional: Get an OpenAI API key (only needed if using cloud `openai` mode)
-1. Sign in (or create an account) at [OpenAI Platform](https://platform.openai.com/api-keys).
-2. Open **API keys** and click **Create new secret key**.
-3. Copy the generated key (`sk-...`) — OpenAI only shows it once.
-4. Make sure your OpenAI Platform account has active billing/API credits (a ChatGPT Plus subscription is separate from OpenAI API usage).
+### 2. Configure Environment Variables (`.env`)
+Copy `.env.example` to `.env` in the project root:
 
-### 3. Create `.env` in the project root
-Create a file named `.env` in the root folder (`d:\ai plant disease detection\.env`) by copying `.env.example`:
-
-- **Windows PowerShell:**
-  ```powershell
-  Copy-Item .env.example .env
-  ```
-- **macOS / Linux / Git Bash:**
-  ```bash
-  cp .env.example .env
-  ```
-
-### 4. Add your AI API key to `.env`
-Open `.env` in the project root and paste your OpenAI key after `OPENAI_API_KEY=`:
-
-```env
-PORT=3001
-AI_PROVIDER=openai
-AI_MODEL=gpt-4o-mini
-OPENAI_API_KEY=sk-proj-your-real-key-here
+```powershell
+Copy-Item .env.example .env
 ```
 
-*(Alternative: if you prefer Google Gemini instead of OpenAI, set `AI_PROVIDER=gemini`, `AI_MODEL=gemini-2.5-flash`, and set `GEMINI_API_KEY=your-real-gemini-key` in `.env`.)*
+*(macOS / Linux / Git Bash: `cp .env.example .env`)*
 
-### 5. Start or restart the app so it picks up `.env`
-The Node.js server reads `.env` once at startup, so if the app is already running:
-1. Stop the running server in the terminal with **`Ctrl + C`**.
-2. Start both the backend API server (`:3001`) and the Vite frontend (`:5173`) again:
-   ```powershell
-   npm.cmd run dev
-   ```
-   *(Or `npm run dev` in Command Prompt / macOS / Linux.)*
-3. Open **http://localhost:5173/** — the banner at the top of **Scan a Plant** will switch to **“AI Vision Ready”**.
+Most core features run **without any API key**:
+- Local PyTorch ResNet-34 leaf disease detection
+- Weather & Field Check-In for all 31 Karnataka districts (Open-Meteo)
+- Nearby agricultural input shop lookup (OpenStreetMap Nominatim + offline PPQS/CIB&RC catalog)
+- AgroSignal SQLite plant history
 
-> **Optional Development Demo Fallback:** Real AI results are only shown after a successful API response. If you want an explicit, clearly labeled `"Preview demo result (dev fallback)"` button while developing UI without an API key, set `ALLOW_DEMO_FALLBACK=true` and `VITE_ENABLE_DEMO_FALLBACK=true` in `.env` (off in production by default).
+#### Environment Variables Reference (`.env`)
 
-### 6. Sync Kaggle plant disease datasets (optional / recommended)
-If you set `KAGGLE_API_TOKEN` in `.env`, run:
-```bash
-npm run sync:kaggle
+| Variable | Required? | Default / Example | Purpose |
+| :--- | :--- | :--- | :--- |
+| `AI_PROVIDER` | Optional | `auto` | AI routing (`auto`, `local-kaggle-ml`, `openai`, or `gemini`) |
+| `AI_MODEL` | Optional | `gpt-4o-mini` | Cloud model override (`gpt-4o-mini` for OpenAI, `gemini-2.5-flash` for Gemini) |
+| `OPENAI_API_KEY` | Optional | *(empty)* | Enables OpenAI cloud vision & AgroGuide LLM responses |
+| `OPENAI_BASE_URL` | Optional | `https://api.openai.com/v1` | Custom OpenAI-compatible endpoint URL |
+| `GEMINI_API_KEY` | Optional | *(empty)* | Enables Google Gemini vision & AgroGuide LLM responses |
+| `KAGGLE_API_TOKEN` | Optional | *(empty)* | Downloads Kaggle PlantVillage evaluation data & crop reference CSVs (`npm run sync:kaggle`) |
+| `GOOGLE_PLACES_API_KEY` | Optional | *(empty)* | Optional server-side Google Places supplement for Farm Supplies shop search |
+| `SENSOR_INGEST_TOKEN` | Optional | *(empty)* | Token authenticating real IoT field telemetry writes in `sensor_monitor.py` |
+| `SENSOR_HARDWARE_MODEL` | Optional | *(empty)* | Connected hardware label for live sensor telemetry |
+| `PORT` | Optional | `3001` | Node backend API port (for the companion Node/React stack) |
+| `ALLOW_DEMO_FALLBACK` | Optional | `false` | Enables explicit dev UI demo fallback when `true` (keep `false` in production) |
+| `VITE_ENABLE_DEMO_FALLBACK` | Optional | `false` | Frontend companion flag for dev demo fallback |
+
+> **Security Note:** Never commit `.env`, `.streamlit/secrets.toml`, API keys, SQLite databases (`*.db`), or private farmer uploads (`data/field_checkins/`). These paths are excluded via `.gitignore`.
+
+### 3. Download Local Kaggle Datasets & Model Weights (First-Time Setup)
+If `models/best_resnet34_plantdisease.pth` and `data/kaggle/raw/` are not already present on disk, set `KAGGLE_API_TOKEN` in `.env` and run:
+```powershell
+npm.cmd install
+npm.cmd run sync:kaggle
+npm.cmd run sync:kaggle-model
 ```
-This downloads curated Kaggle plant disease symptom, control, and PlantVillage taxonomy datasets into `data/kaggle/raw/` so the AI vision prompt and results screen can cross-check predictions and power the searchable Kaggle disease library in the **Learn** section.
 
-*(Note: Kaggle provides datasets rather than a live image-inference API, so `OPENAI_API_KEY` or `GEMINI_API_KEY` is still required for real-time photo scanning.)*
-
-### 7. Run tests and production server
-```bash
-npm test
-npm run build
-npm start
+### 4. Start the Streamlit Application
+```powershell
+streamlit run streamlit_app.py --server.address localhost --server.port 8501 --server.headless true
 ```
-In production (`npm start`), `server/index.js` loads `.env` from the project root and serves both `/api/*` and the built `dist/` frontend on `PORT` (default `3001`).
+Or simply:
+```powershell
+streamlit run streamlit_app.py
+```
+Then open **http://localhost:8501** in your browser.
+
+---
+
+## Companion React + Node.js Stack (Optional)
+
+If you also want to run or develop the React + Vite frontend (`:5173`) and Node.js API server (`:3001`):
+
+```powershell
+npm.cmd install
+npm.cmd run dev
+```
+
+For production build & start:
+```powershell
+npm.cmd run build
+npm.cmd start
+```
+
+---
+
+## Verification & Automated Tests
+
+Run the Python & Streamlit test suite:
+```powershell
+python -m unittest tests/test_agroscan_streamlit.py -v
+```
+
+Run the Node.js & React utility tests:
+```powershell
+npm.cmd test
+```

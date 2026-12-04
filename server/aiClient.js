@@ -116,6 +116,7 @@ export function normalizeAnalysisResult(raw, meta) {
       expertReminder: isKn
         ? 'ಸ್ಪಷ್ಟವಾದ ನೈಜ ಸಸ್ಯದ ಫೋಟೋವನ್ನು ಅಪ್‌ಲೋಡ್ ಮಾಡಿದ ಅಥವಾ ಕ್ರಾಪ್ ಮಾಡಿದ ನಂತರವೇ ರೋಗನಿರ್ಣಯವನ್ನು ತೋರಿಸಲಾಗುತ್ತದೆ.'
         : 'PlantCare AI does not invent a disease diagnosis or treatment plan when photo quality checks fail.',
+      stressFingerprint: obj.stressFingerprint || null,
     };
   }
 
@@ -200,6 +201,7 @@ export function normalizeAnalysisResult(raw, meta) {
     expertReminder: isKn
       ? KN_EXPERT_REMINDER
       : 'AI Visual Screening Notice: This analysis is an informational possible diagnosis generated from a single photo—not a verified laboratory test or guaranteed cure. For severe, rapid, or high-value crop issues, consult a local agricultural extension service or plant specialist.',
+    stressFingerprint: obj.stressFingerprint || null,
   };
 }
 

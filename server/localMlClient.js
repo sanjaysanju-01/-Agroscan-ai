@@ -6,6 +6,7 @@ import readline from 'node:readline';
 import { AiServiceError, normalizeAnalysisResult } from './aiClient.js';
 import { formatCropNameKn, formatDiseaseNameKn } from './kannadaLocalization.js';
 import { enrichAnalysisWithKnowledgeBase, searchKnowledgeBase } from './knowledgeBase.js';
+import { normalizeStressFingerprint } from '../src/utils/plantStressFingerprint.js';
 
 const MODEL_PATH = path.resolve(process.cwd(), 'models', 'best_resnet34_plantdisease.pth');
 const METADATA_PATH = path.resolve(process.cwd(), 'models', 'model_metadata.json');
@@ -769,6 +770,10 @@ export async function analyzePlantWithLocalModel({
         ? `ResNet-34 · Kaggle PlantVillage (${status.metadata.valTop1Accuracy}% val acc)`
         : 'ResNet-34 · Kaggle PlantVillage (39 classes)',
     });
+
+    if (parsed.stressFingerprint) {
+      normalized.stressFingerprint = normalizeStressFingerprint(parsed.stressFingerprint);
+    }
 
     return enrichAnalysisWithKnowledgeBase(normalized, knowledgeBase);
   } catch (error) {

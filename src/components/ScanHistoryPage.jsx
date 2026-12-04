@@ -38,6 +38,8 @@ export default function ScanHistoryPage({
   scans,
   isLoading,
   selectedScanId,
+  fields = [],
+  onSavePlantIdentifier,
   onSelectScan,
   onCloseScan,
   onDeleteScan,
@@ -121,8 +123,20 @@ export default function ScanHistoryPage({
 
         <ResultsSection
           key={`history-${selectedScan.id}-${language}`}
-          result={selectedScan.analysis}
+          result={
+            selectedScan.stressFingerprint && !selectedScan.analysis?.stressFingerprint
+              ? { ...selectedScan.analysis, stressFingerprint: selectedScan.stressFingerprint }
+              : selectedScan.analysis
+          }
           previewUrl={selectedScan.photoDataUrl || selectedScan.thumbnailDataUrl}
+          fields={fields}
+          selectedFieldId={selectedScan.fieldId || ''}
+          scanHistory={scans}
+          currentScanId={selectedScan.id}
+          currentPlantIdentifier={
+            selectedScan.plantIdentifier || selectedScan.plantName || ''
+          }
+          onSavePlantIdentifier={onSavePlantIdentifier}
           onReset={onGoToScanner}
           onAskAssistant={
             onAskAssistant ? () => onAskAssistant(selectedScan) : undefined
@@ -298,7 +312,12 @@ export default function ScanHistoryPage({
 
                     <p className="history-card-plant">
                       <Sprout size={15} aria-hidden="true" />
-                      <span>{scan.plantName || t.plantNotIdentified}</span>
+                      <span>
+                        {scan.plantIdentifier || scan.plantName || t.plantNotIdentified}
+                        {scan.stressFingerprint?.status === 'available'
+                          ? ` · AgroSignal v${scan.stressFingerprint.featureVersion || '1.0'}`
+                          : ''}
+                      </span>
                     </p>
 
                     <div className="history-confidence-row">

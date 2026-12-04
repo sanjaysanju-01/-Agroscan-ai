@@ -52,11 +52,11 @@ def build_voice_widget_html(language: str = "kn", latest_answer: str = "") -> st
     color: #0f291a;
   }}
   .voice-card {{
-    background: #ffffff;
-    border: 1.5px solid #bbf7d0;
+    background: #faf8f2;
+    border: 1px solid #ded6c3;
     border-radius: 18px;
     padding: 16px 18px;
-    box-shadow: 0 8px 22px rgba(20, 83, 45, 0.08);
+    box-shadow: 0 8px 22px rgba(24, 34, 24, 0.06);
   }}
   .btn-row {{
     display: flex;
@@ -77,21 +77,21 @@ def build_voice_widget_html(language: str = "kn", latest_answer: str = "") -> st
     transform: translateY(-1px);
   }}
   .btn-primary {{
-    background: linear-gradient(135deg, #14532d, #16a34a);
+    background: linear-gradient(135deg, #2b6e3f, #3b8d55);
     color: #ffffff;
   }}
   .btn-primary.listening {{
     background: linear-gradient(135deg, #b45309, #d97706);
   }}
   .btn-secondary {{
-    background: #ecfdf5;
-    color: #14532d;
-    border: 1.5px solid #86efac;
+    background: #e7efe5;
+    color: #1c3f24;
+    border: 1px solid #c5dac7;
   }}
   .status {{
     font-size: 13px;
     font-weight: 600;
-    color: #166534;
+    color: #2d7a47;
     margin-bottom: 10px;
   }}
   textarea {{
@@ -99,11 +99,11 @@ def build_voice_widget_html(language: str = "kn", latest_answer: str = "") -> st
     box-sizing: border-box;
     min-height: 74px;
     border-radius: 12px;
-    border: 1.5px solid #bbf7d0;
-    background: #f6fbf7;
+    border: 1px solid #d5ccb7;
+    background: #e7e0ce;
     padding: 10px 12px;
     font-size: 14px;
-    color: #0f291a;
+    color: #182218;
     resize: vertical;
   }}
 </style>

@@ -29,6 +29,7 @@ import {
   buildContextualGuidance,
   buildTreatmentAndCarePlan,
 } from '../utils/treatmentGuidance';
+import StressFingerprintCard from './StressFingerprintCard';
 import './ResultsSection.css';
 
 export default function ResultsSection({
@@ -36,6 +37,14 @@ export default function ResultsSection({
   previewUrl,
   isCropped = false,
   initialPlantType = '',
+  fields = [],
+  selectedFieldId = '',
+  scanHistory = [],
+  currentScanId = '',
+  currentPlantIdentifier = '',
+  onSavePlantIdentifier,
+  onSaveToField,
+  onOpenFieldTracker,
   onReset,
   onChooseAnother,
   onCropImage,
@@ -52,6 +61,10 @@ export default function ResultsSection({
   const [plantTypeInput, setPlantTypeInput] = useState(() => initialPlantType || '');
   const [growingSetting, setGrowingSetting] = useState('');
   const [locationInput, setLocationInput] = useState('');
+  const [chosenFieldId, setChosenFieldId] = useState(
+    () => selectedFieldId || fields[0]?.id || ''
+  );
+  const [savedFieldName, setSavedFieldName] = useState('');
 
   if (!result) return null;
 
@@ -211,6 +224,16 @@ export default function ResultsSection({
                 </div>
               </div>
             </div>
+
+            <StressFingerprintCard
+              fingerprint={result.stressFingerprint}
+              currentScanId={currentScanId}
+              initialPlantIdentifier={currentPlantIdentifier || plantTypeInput || result.plantName}
+              selectedFieldId={selectedFieldId}
+              fields={fields}
+              scanHistory={scanHistory}
+              onSavePlantIdentifier={onSavePlantIdentifier}
+            />
           </div>
         </div>
       </section>
@@ -678,6 +701,67 @@ export default function ResultsSection({
               </article>
             )}
           </div>
+
+          {onSaveToField && (
+            <div className="field-save-bar">
+              <div className="field-save-head">
+                <MapPin size={17} aria-hidden="true" />
+                <strong>{t.saveToFieldTitle}</strong>
+              </div>
+              {fields.length > 0 ? (
+                <div className="field-save-controls">
+                  <select
+                    aria-label={t.saveToFieldChoose}
+                    className="context-input field-save-select"
+                    value={chosenFieldId || fields[0].id}
+                    onChange={(e) => {
+                      setChosenFieldId(e.target.value);
+                      setSavedFieldName('');
+                    }}
+                  >
+                    {fields.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.name} ({f.crop})
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => {
+                      const targetId = chosenFieldId || fields[0].id;
+                      const match = fields.find((f) => f.id === targetId);
+                      onSaveToField(targetId, result);
+                      if (match) setSavedFieldName(match.name);
+                    }}
+                  >
+                    {t.saveToFieldBtn}
+                  </button>
+                  {savedFieldName && (
+                    <span className="field-saved-pill">{t.savedToFieldBadge(savedFieldName)}</span>
+                  )}
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => onOpenFieldTracker?.()}
+                >
+                  {t.noFieldsCreateBtn}
+                </button>
+              )}
+            </div>
+          )}
+
+          <StressFingerprintCard
+            fingerprint={result.stressFingerprint || null}
+            currentScanId={currentScanId}
+            initialPlantIdentifier={currentPlantIdentifier || plantTypeInput || result.plantName}
+            selectedFieldId={selectedFieldId}
+            fields={fields}
+            scanHistory={scanHistory}
+            onSavePlantIdentifier={onSavePlantIdentifier}
+          />
 
           <div className="expert-reminder" role="note" aria-label={t.expertTitle}>
             <div className="expert-icon" aria-hidden="true">

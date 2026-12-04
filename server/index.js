@@ -4,7 +4,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getServerConfig, loadDotEnv } from './env.js';
 import { MAX_REQUEST_BYTES, validateAnalyzeImagePayload } from './validation.js';
-import { AiServiceError, analyzePlantWithAI } from './aiClient.js';
+import {
+  AiServiceError,
+  analyzePlantWithAI,
+} from './aiClient.js';
 import { answerPlantCareQuestion } from './assistantClient.js';
 import { analyzePlantWithLocalModel } from './localMlClient.js';
 import { loadKaggleKnowledgeBase, searchKnowledgeBase } from './knowledgeBase.js';

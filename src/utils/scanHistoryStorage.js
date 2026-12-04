@@ -34,12 +34,18 @@ export function createScanHistoryEntry({
   selectedImage = null,
   photoDataUrl = '',
   thumbnailDataUrl = '',
+  plantIdentifier = '',
+  fieldId = '',
+  fieldName = '',
   language = 'en',
   scannedAt,
 } = {}) {
   const analysis = analysisResult ? structuredClone(analysisResult) : {};
   const rawPlantName = typeof analysis.plantName === 'string' ? analysis.plantName.trim() : '';
   const plantName = isPlantNameIdentified(rawPlantName) ? rawPlantName : '';
+  const cleanPlantIdentifier =
+    String(plantIdentifier || fieldName || plantName || '').trim();
+  const stressFingerprint = analysis.stressFingerprint || null;
   const rawConfidence = Number(analysis.confidence);
   const confidence = Number.isFinite(rawConfidence)
     ? Math.max(0, Math.min(100, Math.round(rawConfidence)))
@@ -55,6 +61,11 @@ export function createScanHistoryEntry({
     source: selectedImage?.source || analysis.inputKind || 'upload',
     fileName: analysis.analyzedFileName || selectedImage?.fileName || 'plant-leaf.jpg',
     plantName,
+    plantIdentifier: cleanPlantIdentifier,
+    fieldId: String(fieldId || '').trim(),
+    fieldName: String(fieldName || '').trim(),
+    featureVersion: stressFingerprint?.featureVersion || null,
+    stressFingerprint,
     possibleDisease: typeof analysis.possibleDisease === 'string' ? analysis.possibleDisease.trim() : '',
     confidence,
     confidenceLabel:

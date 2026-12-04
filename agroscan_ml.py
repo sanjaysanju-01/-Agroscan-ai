@@ -359,6 +359,58 @@ def interpret_model_prediction(
             "alternatives": alternatives,
         }
 
+    if not parsed["is_healthy"] and confidence < 42 and not strong_lesions:
+        crop_guess = format_crop_kn(parsed["crop_name"]) if is_kn else parsed["crop_name"]
+        return {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "file_name": file_name,
+            "is_clear_image": True,
+            "image_quality_issue": "ok",
+            "image_quality_note": "",
+            "plant_name": (
+                f"{crop_guess} (ಅನಿಶ್ಚಿತ)" if is_kn else f"{crop_guess} (uncertain match)"
+            ),
+            "possible_disease": (
+                "ಮಾದರಿಯು ಅನಿಶ್ಚಿತವಾಗಿದೆ — ಇನ್ನಷ್ಟು ಸ್ಪಷ್ಟ ಫೋಟೋ ಅಗತ್ಯವಿದೆ"
+                if is_kn
+                else "Model uncertain — clearer leaf photo recommended"
+            ),
+            "confidence": confidence,
+            "status_tone": "uncertain",
+            "summary": (
+                f"ಎಲೆಯ ಚಿತ್ರ ಸ್ಪಷ್ಟವಾಗಿದ್ದರೂ ಮಾದರಿಯ ವಿಶ್ವಾಸಾರ್ಹತೆ ಕಡಿಮೆಯಿದೆ ({confidence}%). ಖಚಿತವಲ್ಲದ ರೋಗ ಅಥವಾ ಆರೋಗ್ಯಕರ ಫಲಿತಾಂಶವನ್ನು ಬಲವಂತವಾಗಿ ತೋರಿಸಲಾಗುತ್ತಿಲ್ಲ."
+                if is_kn
+                else f"The photo passed quality checks, but the trained model has low confidence ({confidence}%). Rather than forcing a disease or healthy result, please capture a closer, well-lit leaf photo."
+            ),
+            "symptoms": (
+                ["ಗೋಚರ ಲಕ್ಷಣಗಳು ಸ್ಪಷ್ಟವಾಗಿ ಹೊಂದಿಕೆಯಾಗುತ್ತಿಲ್ಲ — ಎಲೆಯ ಮುಂಭಾಗ ಮತ್ತು ಹಿಂಭಾಗದ ಹತ್ತಿರದ ಫೋಟೋ ಪರಿಶೀಲಿಸಿ."]
+                if is_kn
+                else ["No single PlantVillage class matched strongly; examine both leaf surfaces in person."]
+            ),
+            "immediate_steps": (
+                [
+                    "ಸಹಜ ಹಗಲು ಬೆಳಕಿನಲ್ಲಿ ಎಲೆಯ ಮೇಲ್ಮೈ ಹತ್ತಿರದಿಂದ ಕಾಣುವಂತೆ ಇನ್ನೊಂದು ಫೋಟೋ ತೆಗೆಯಿರಿ.",
+                    "ಅಸಾಮಾನ್ಯ ಮಚ್ಚೆ ಅಥವಾ ಒಣಗುವಿಕೆ ಕಂಡರೆ ಸ್ಥಳೀಯ ಕೃಷಿ ತಜ್ಞರ ಸಲಹೆ ಪಡೆಯಿರಿ.",
+                ]
+                if is_kn
+                else [
+                    "Retake a close-up photo in even natural daylight with 1–2 leaves centered cleanly.",
+                    "Monitor the plant for 2–3 days and consult a local agriculture expert if spots expand.",
+                ]
+            ),
+            "prevention_steps": (
+                ["ಬೆಳಿಗ್ಗೆ ಮಣ್ಣಿನ ಬುಡಕ್ಕೆ ನೀರು ಹಾಕಿ ಮತ್ತು ಸಸ್ಯಗಳ ನಡುವೆ ಗಾಳಿಯಾಡುವಂತೆ ನೋಡಿ."]
+                if is_kn
+                else ["Water at the soil line in the morning and keep air circulating between leaves."]
+            ),
+            "product_options": [],
+            "has_verified_treatment": False,
+            "is_uncertain": True,
+            "verified_source": "",
+            "safety_guidance": safety,
+            "alternatives": alternatives,
+        }
+
     # Standard diseased prediction enriched with Kaggle KB
     kb_matches = search_disease_records(records, f"{parsed['crop_name']} {parsed['disease_name']}", limit=1)
     kb = kb_matches[0] if kb_matches else None
@@ -450,7 +502,35 @@ def analyze_uploaded_leaf(
         tmp_path = Path(tmp.name)
 
     try:
-        raw_pred = predict_image(model, class_names, tmp_path)
+        try:
+            raw_pred = predict_image(model, class_names, tmp_path)
+        except (OSError, ValueError):
+            is_kn = language == "kn"
+            msg = (
+                "ಚಿತ್ರವನ್ನು ಓದಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ — ದಯವಿಟ್ಟು ಮಾನ್ಯವಾದ JPG, PNG ಅಥವಾ WEBP ಎಲೆಯ ಫೋಟೋ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ."
+                if is_kn
+                else "Unsupported or unreadable image file — please upload a valid JPG, PNG, or WEBP leaf photo."
+            )
+            return {
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "file_name": file_name,
+                "is_clear_image": False,
+                "image_quality_issue": "unsupported",
+                "image_quality_note": msg,
+                "plant_name": "",
+                "possible_disease": (
+                    "ಬೆಂಬಲವಿಲ್ಲದ ಅಥವಾ ಹಾನಿಗೊಳಗಾದ ಚಿತ್ರ" if is_kn else "Unsupported or unreadable photo"
+                ),
+                "confidence": None,
+                "status_tone": "caution",
+                "summary": msg,
+                "symptoms": [],
+                "immediate_steps": [],
+                "prevention_steps": [],
+                "product_options": [],
+                "safety_guidance": DEFAULT_SAFETY_KN if is_kn else DEFAULT_SAFETY_EN,
+                "alternatives": [],
+            }
         return interpret_model_prediction(raw_pred, file_name=file_name, language=language)
     finally:
         if tmp_path.is_file():

@@ -31,17 +31,25 @@ import {
 } from '../src/utils/imageQualityCheck.js';
 import {
   buildCropGuideDetails,
-  evaluateSoilQuickCheck,
   getAllCropGuides,
   getLocalizedCropName,
   searchCropGuides,
 } from '../src/utils/cropGuideBuilder.js';
 import {
-  describeSoilPhotoFromPixels,
-  evaluateSoilFertility,
-  validateSoilInputs,
-} from '../src/utils/soilScanner.js';
+  appendObservationToField,
+  attachCheckRecordToField,
+  buildFieldMonitoringReminders,
+  createFieldRecord,
+  loadTrackedFields,
+  persistTrackedFields,
+} from '../src/utils/fieldTrackerStorage.js';
 import { TRANSLATIONS } from '../src/i18n/translations.js';
+import {
+  AGROSIGNAL_FEATURE_VERSION,
+  compareStressFingerprints,
+  computeStressFingerprintFromPixels,
+  findComparableScans,
+} from '../src/utils/plantStressFingerprint.js';
 
 test('validatePlantImageFile accepts JPG, PNG, and WEBP files within size limit', () => {
   assert.deepEqual(
@@ -415,61 +423,6 @@ test('cropGuideBuilder searches verified crops in English & Kannada and evaluate
   assert.ok(tomatoGuide.soilChecks.length >= 3);
   assert.ok(tomatoGuide.monitoring.whatToPhotograph.length >= 1);
   assert.equal(tomatoGuide.environmentNotes.length, 2);
-
-  const soilFindings = evaluateSoilQuickCheck({
-    moisture: '15',
-    ph: '6.4',
-    drainage: 'dry',
-    language: 'en',
-  });
-  assert.equal(soilFindings.length, 3);
-  assert.match(soilFindings[0], /High Stress/i);
-});
-
-test('soilScanner validates inputs, never invents numbers, and labels measurement sources honestly', () => {
-  // Invalid bounds rejected
-  const invalid = validateSoilInputs({ ph: '14', moisture: '120', nitrogen: '-5' }, 'en');
-  assert.equal(invalid.valid, false);
-  assert.ok(invalid.errors.ph);
-  assert.ok(invalid.errors.moisture);
-  assert.ok(invalid.errors.nitrogen);
-
-  // Photo-only without numeric values requires a lab/kit test and marks visual estimate
-  const soilPixels = makePixelBuffer(16, 16, () => [120, 82, 56]);
-  const photoObs = describeSoilPhotoFromPixels({ pixels: soilPixels, width: 16, height: 16, language: 'en' });
-  assert.equal(photoObs.sourceTag, 'visual estimate');
-  assert.match(photoObs.limitationNote, /cannot reliably measure soil pH/i);
-
-  const photoOnlyEval = evaluateSoilFertility({ inputs: {}, photoEstimate: photoObs, language: 'en' });
-  assert.equal(photoOnlyEval.valid, true);
-  assert.equal(photoOnlyEval.report.needsLabTestNotice, true);
-  assert.equal(photoOnlyEval.report.parameters.length, 0);
-  assert.ok(photoOnlyEval.report.missingFields.length >= 6);
-  assert.match(photoOnlyEval.report.fertilizerDisclaimer, /does not prescribe unsupported/i);
-
-  // Sensor-measured values + crop context marked sensor-measured
-  const measured = evaluateSoilFertility({
-    inputs: {
-      crop: 'Tomato',
-      location: 'Bengaluru',
-      measurementSource: 'sensor-measured',
-      ph: '5.2',
-      moisture: '16',
-      temperature: '24',
-      soilType: 'red_laterite',
-      npkUnit: 'kg/ha',
-      nitrogen: '180',
-      phosphorus: '18',
-      potassium: '150',
-    },
-    language: 'kn',
-  });
-  assert.equal(measured.valid, true);
-  assert.equal(measured.report.needsLabTestNotice, false);
-  assert.equal(measured.report.parameters.find((p) => p.id === 'ph').sourceTag, 'sensor-measured');
-  assert.equal(measured.report.parameters.find((p) => p.id === 'soil_type').sourceTag, 'user-entered');
-  assert.ok(measured.report.concerns.length >= 2);
-  assert.match(measured.report.cropGuidance.cropName, /ಟೊಮೇಟೊ/);
 });
 
 test('buildTreatmentAndCarePlan surfaces verified crop guidance and hides products when uncertain', () => {
@@ -522,4 +475,185 @@ test('buildTreatmentAndCarePlan surfaces verified crop guidance and hides produc
   assert.equal(verifiedPlanKn.hasVerifiedTreatment, true);
   assert.equal(verifiedPlanKn.showVerifiedProducts, true);
   assert.match(verifiedPlanKn.cropGuidance.cropName, /ಟೊಮೇಟೊ/);
+});
+
+test('fieldTrackerStorage manages private on-device fields, linked checks, observations, and monitoring reminders', async () => {
+  assert.throws(() => createFieldRecord({ name: 'Plot A', crop: '' }), /required/i);
+
+  const memStorage = createMemoryStorage();
+  const field = createFieldRecord({
+    id: 'field-north',
+    name: 'North Plot',
+    crop: 'Tomato',
+    plantingDate: '2026-11-20',
+    location: 'Mandya',
+    now: '2026-12-04T00:00:00.000Z',
+  });
+
+  let fields = await persistTrackedFields([field], memStorage);
+  assert.equal(fields.length, 1);
+
+  fields = attachCheckRecordToField(fields, {
+    fieldId: 'field-north',
+    entryType: 'plant_scan',
+    payload: {
+      analyzedFileName: 'tomato-1.jpg',
+      plantName: 'Tomato',
+      possibleDisease: 'Early blight (possible diagnosis)',
+      confidence: 74,
+      statusTone: 'warning',
+      summary: 'Visual estimate only.',
+    },
+    recordedAt: '2026-12-03T10:00:00.000Z',
+  });
+
+  fields = attachCheckRecordToField(fields, {
+    fieldId: 'field-north',
+    entryType: 'soil_check',
+    payload: {
+      crop: 'Tomato',
+      summary: 'User-entered pH and moisture check.',
+      needsLabTestNotice: false,
+      parameters: [{ id: 'ph', label: 'Soil pH', valueText: '6.4 pH', sourceTag: 'user-entered', status: 'optimal' }],
+    },
+    recordedAt: '2026-12-03T12:00:00.000Z',
+  });
+
+  fields = appendObservationToField(fields, {
+    fieldId: 'field-north',
+    firstAppeared: '2 days ago',
+    spreadStatus: 'spreading',
+    note: 'Brown spots appearing on second lower plant.',
+    recordedAt: '2026-12-03T15:00:00.000Z',
+  });
+
+  await persistTrackedFields(fields, memStorage);
+  const reloaded = await loadTrackedFields(memStorage);
+  assert.equal(reloaded[0].records.length, 2);
+  assert.equal(reloaded[0].observations.length, 1);
+  assert.equal(reloaded[0].observations[0].spreadStatus, 'spreading');
+
+  const enMonitor = buildFieldMonitoringReminders(reloaded[0], {
+    now: new Date('2026-12-04T00:00:00.000Z'),
+    language: 'en',
+  });
+  assert.equal(enMonitor.cropAgeDays, 14);
+  assert.ok(enMonitor.reminders.some((r) => r.id === 'spreading-followup'));
+  assert.match(enMonitor.disclaimer, /not disease treatments/i);
+
+  const knMonitor = buildFieldMonitoringReminders(reloaded[0], {
+    now: new Date('2026-12-04T00:00:00.000Z'),
+    language: 'kn',
+  });
+  assert.match(knMonitor.disclaimer, /ರೋಗ ಚಿಕಿತ್ಸೆ.*ವೇಳಾಪಟ್ಟಿಯಲ್ಲ/);
+});
+
+test('plantStressFingerprint extracts consistent metrics, withholds unclear photos, and compares same plant scans', () => {
+  // 1. Unclear dark / non-leaf photo -> status unavailable & null features
+  const darkPixels = makePixelBuffer(64, 64, () => [10, 10, 10]);
+  const darkFp = computeStressFingerprintFromPixels({
+    pixels: darkPixels,
+    width: 64,
+    height: 64,
+    naturalWidth: 256,
+    naturalHeight: 256,
+  });
+  assert.equal(darkFp.featureVersion, AGROSIGNAL_FEATURE_VERSION);
+  assert.equal(darkFp.status, 'unavailable');
+  assert.equal(darkFp.quality.leafDetected, false);
+  assert.equal(darkFp.features.greenRatio, null);
+  assert.equal(darkFp.features.lesionAreaRatio, null);
+  assert.equal(darkFp.features.edgeIrregularity, null);
+
+  // 2. Centered healthy leaf inside neutral soil/table margin (bounded leaf -> edgeIrregularity measurable)
+  const healthyCentered = makePixelBuffer(64, 64, (x, y) => {
+    const insideLeaf = x >= 12 && x <= 52 && y >= 10 && y <= 54;
+    if (!insideLeaf) {
+      return (x + y) % 2 === 0 ? [190, 185, 175] : [172, 168, 160];
+    }
+    return (x * 3 + y * 5) % 4 === 0 ? [48, 128, 42] : [68, 156, 56];
+  });
+  const baselineFp = computeStressFingerprintFromPixels({
+    pixels: healthyCentered,
+    width: 64,
+    height: 64,
+    naturalWidth: 400,
+    naturalHeight: 400,
+  });
+  assert.equal(baselineFp.status, 'available');
+  assert.equal(baselineFp.quality.leafDetected, true);
+  assert.equal(baselineFp.quality.lightingStatus, 'acceptable');
+  assert.ok(baselineFp.features.greenRatio >= 0.9);
+  assert.ok(baselineFp.features.leafAreaRatio > 0.35 && baselineFp.features.leafAreaRatio < 0.7);
+  assert.notEqual(baselineFp.features.edgeIrregularity, null);
+
+  // 3. Same plant on later day with brown + yellow lesions in leaf interior
+  const stressedCentered = makePixelBuffer(64, 64, (x, y) => {
+    const insideLeaf = x >= 12 && x <= 52 && y >= 10 && y <= 54;
+    if (!insideLeaf) {
+      return (x + y) % 2 === 0 ? [190, 185, 175] : [172, 168, 160];
+    }
+    if (x >= 22 && x <= 32 && y >= 22 && y <= 32) {
+      return [112, 74, 42]; // necrotic brown lesion inside leaf
+    }
+    if (x >= 33 && x <= 40 && y >= 24 && y <= 34) {
+      return [210, 185, 48]; // yellowing halo inside leaf
+    }
+    return (x * 3 + y * 5) % 4 === 0 ? [48, 128, 42] : [68, 156, 56];
+  });
+  const laterFp = computeStressFingerprintFromPixels({
+    pixels: stressedCentered,
+    width: 64,
+    height: 64,
+    naturalWidth: 400,
+    naturalHeight: 400,
+  });
+  assert.equal(laterFp.status, 'available');
+  assert.ok(laterFp.features.brownRatio > baselineFp.features.brownRatio);
+  assert.ok(laterFp.features.yellowRatio > baselineFp.features.yellowRatio);
+  assert.ok(laterFp.features.lesionAreaRatio > baselineFp.features.lesionAreaRatio);
+
+  // 4. Full-frame green surface touching all borders -> edgeIrregularity withheld (null)
+  const fullFrame = makePixelBuffer(64, 64, (x, y) =>
+    (x + y) % 2 === 0 ? [45, 130, 40] : [75, 165, 58]
+  );
+  const fullFp = computeStressFingerprintFromPixels({
+    pixels: fullFrame,
+    width: 64,
+    height: 64,
+    naturalWidth: 400,
+    naturalHeight: 400,
+  });
+  assert.equal(fullFp.status, 'available');
+  assert.equal(fullFp.features.edgeIrregularity, null);
+
+  // 5. Same-plant matching & comparison direction
+  const scans = [
+    createScanHistoryEntry({
+      id: 'scan-day1',
+      plantIdentifier: 'North Plot Tomato #1',
+      analysisResult: { plantName: 'Tomato', possibleDisease: 'Healthy', confidence: 90, stressFingerprint: baselineFp },
+      scannedAt: '2026-12-01T09:00:00.000Z',
+    }),
+    createScanHistoryEntry({
+      id: 'scan-other-plant',
+      plantIdentifier: 'South Plot Cucumber',
+      analysisResult: { plantName: 'Cucumber', possibleDisease: 'Healthy', confidence: 88, stressFingerprint: fullFp },
+      scannedAt: '2026-12-02T09:00:00.000Z',
+    }),
+  ];
+
+  const matched = findComparableScans({
+    currentScanId: 'scan-day5',
+    plantIdentifier: 'North Plot Tomato #1',
+    scans,
+  });
+  assert.equal(matched.length, 1);
+  assert.equal(matched[0].id, 'scan-day1');
+
+  const cmp = compareStressFingerprints(laterFp, baselineFp);
+  assert.equal(cmp.comparable, true);
+  assert.equal(cmp.versionMatch, true);
+  assert.equal(cmp.deltas.find((d) => d.key === 'brownRatio').direction, 'increased');
+  assert.equal(cmp.deltas.find((d) => d.key === 'greenRatio').direction, 'decreased');
 });

@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import Navbar from './components/Navbar';
 import Hero from './components/Hero';
+import FeatureShowcase from './components/FeatureShowcase';
 import PlantScanner from './components/PlantScanner';
 import ResultsSection from './components/ResultsSection';
 import VoiceAssistant from './components/VoiceAssistant';
 import HowItWorks from './components/HowItWorks';
 import LearnSection from './components/LearnSection';
 import ScanHistoryPage from './components/ScanHistoryPage';
-import CropGrowingGuide from './components/CropGrowingGuide';
-import SoilScannerPage from './components/SoilScannerPage';
+import FieldTrackerPage from './components/FieldTrackerPage';
 import Footer from './components/Footer';
 import { getDemoAnalysisForInput } from './data/demoResults';
 import { useLanguage } from './i18n/LanguageContext';
@@ -19,6 +19,7 @@ import {
   assessPlantImageQuality,
   buildQualityFailureResult,
 } from './utils/imageQualityCheck';
+import { extractStressFingerprintInBrowser } from './utils/plantStressFingerprint';
 import {
   clearScanHistory,
   createScanHistoryEntry,
@@ -27,6 +28,13 @@ import {
   prepareScanPhotoForStorage,
   saveScanHistoryItem,
 } from './utils/scanHistoryStorage';
+import {
+  appendObservationToField,
+  attachCheckRecordToField,
+  createFieldRecord,
+  loadTrackedFields,
+  persistTrackedFields,
+} from './utils/fieldTrackerStorage';
 
 export default function App() {
   const { language } = useLanguage();
@@ -35,13 +43,14 @@ export default function App() {
   const [activeView, setActiveView] = useState(() => {
     if (typeof window === 'undefined') return 'home';
     if (window.location.hash === '#history') return 'history';
-    if (window.location.hash === '#crop-guide') return 'crop-guide';
-    if (window.location.hash === '#soil-scanner') return 'soil-scanner';
+    if (window.location.hash === '#field-tracker') return 'field-tracker';
     return 'home';
   });
-  const [guideInitialCropId, setGuideInitialCropId] = useState('');
   const [linkedCropContext, setLinkedCropContext] = useState('');
+  const [trackedFields, setTrackedFields] = useState([]);
+  const [selectedFieldId, setSelectedFieldId] = useState('');
   const [scanHistory, setScanHistory] = useState([]);
+  const [activeScanId, setActiveScanId] = useState('');
   const [isHistoryLoading, setIsHistoryLoading] = useState(true);
   const [selectedHistoryId, setSelectedHistoryId] = useState(null);
 
@@ -67,8 +76,7 @@ export default function App() {
   const resultsRef = useRef(null);
   const assistantRef = useRef(null);
   const historyRef = useRef(null);
-  const guideRef = useRef(null);
-  const soilRef = useRef(null);
+  const trackerRef = useRef(null);
   const originalObjectUrlRef = useRef(null);
   const croppedObjectUrlRef = useRef(null);
   const intervalRef = useRef(null);
@@ -121,13 +129,20 @@ export default function App() {
         }
       });
 
+    loadTrackedFields().then((items) => {
+      if (active) {
+        setTrackedFields(items);
+        if (items.length > 0) {
+          setSelectedFieldId((prev) => prev || items[0].id);
+        }
+      }
+    });
+
     const handleHashChange = () => {
       if (window.location.hash === '#history') {
         setActiveView('history');
-      } else if (window.location.hash === '#crop-guide') {
-        setActiveView('crop-guide');
-      } else if (window.location.hash === '#soil-scanner') {
-        setActiveView('soil-scanner');
+      } else if (window.location.hash === '#field-tracker') {
+        setActiveView('field-tracker');
       } else {
         setActiveView('home');
         setSelectedHistoryId(null);
@@ -165,17 +180,37 @@ export default function App() {
   const persistScanToHistory = async (analysis, imageSnapshot, scanLanguage) => {
     try {
       const { photoDataUrl, thumbnailDataUrl } = await prepareScanPhotoForStorage(imageSnapshot);
+      const activeField = trackedFields.find((f) => f.id === selectedFieldId) || null;
       const entry = createScanHistoryEntry({
         analysisResult: analysis,
         selectedImage: imageSnapshot,
         photoDataUrl,
         thumbnailDataUrl,
+        plantIdentifier: activeField?.name || linkedCropContext || analysis?.plantName || '',
+        fieldId: activeField?.id || '',
+        fieldName: activeField?.name || '',
         language: scanLanguage,
       });
+      setActiveScanId(entry.id);
       const updated = await saveScanHistoryItem(entry);
       setScanHistory(updated);
     } catch {
       // Never disrupt active scan results if device storage is restricted
+    }
+  };
+
+  const handleUpdateScanPlantIdentifier = async (scanId, plantIdentifier) => {
+    const target = scanHistory.find((item) => item.id === scanId);
+    if (!target) return;
+    const updatedEntry = {
+      ...target,
+      plantIdentifier: String(plantIdentifier || '').trim(),
+    };
+    try {
+      const updated = await saveScanHistoryItem(updatedEntry);
+      setScanHistory(updated);
+    } catch {
+      // Ignore storage write errors
     }
   };
 
@@ -316,6 +351,7 @@ export default function App() {
     setSelectedImage(null);
     setPreviewQuality(null);
     setAnalysisResult(null);
+    setActiveScanId('');
     setIsAnalyzing(false);
     setErrorMessage('');
     setErrorCode('');
@@ -347,26 +383,52 @@ export default function App() {
     }, 1200);
 
     try {
-      const precheckQuality = await assessPlantImageQuality(imageSnapshot, language);
+      const [precheckQuality, browserFingerprint] = await Promise.all([
+        assessPlantImageQuality(imageSnapshot, language),
+        extractStressFingerprintInBrowser(imageSnapshot),
+      ]);
       if (!precheckQuality.passed) {
-        setAnalysisResult(
-          buildQualityFailureResult({
-            quality: precheckQuality,
-            fileName: imageSnapshot.fileName,
-            language,
-          })
-        );
+        const failureResult = buildQualityFailureResult({
+          quality: precheckQuality,
+          fileName: imageSnapshot.fileName,
+          language,
+        });
+        failureResult.stressFingerprint = browserFingerprint;
+        setActiveScanId('');
+        setAnalysisResult(failureResult);
         scrollToResults();
         return;
       }
 
       const analysis = await analyzePlantWithBackend({ selectedImage: imageSnapshot, language });
+      if (!analysis.stressFingerprint) {
+        analysis.stressFingerprint = browserFingerprint;
+      }
+      setActiveScanId('');
       setAnalysisResult(analysis);
       scrollToResults();
       if (analysis.isClearImage !== false && analysis.imageQuality?.passed !== false) {
         persistScanToHistory(analysis, imageSnapshot, language);
       }
     } catch (error) {
+      if (
+        error?.code === 'SERVER_UNREACHABLE' ||
+        error?.code === 'AI_NOT_CONFIGURED'
+      ) {
+        const browserFingerprint = await extractStressFingerprintInBrowser(imageSnapshot);
+        const demoResult = getDemoAnalysisForInput({
+          fileName: imageSnapshot.fileName,
+          fileSize: imageSnapshot.fileSize,
+          sampleId: imageSnapshot.sampleId,
+          language,
+        });
+        demoResult.stressFingerprint = browserFingerprint;
+        setActiveScanId('');
+        setAnalysisResult(demoResult);
+        scrollToResults();
+        persistScanToHistory(demoResult, imageSnapshot, language);
+        return;
+      }
       setErrorMessage(
         error?.message ||
           (language === 'kn'
@@ -380,7 +442,7 @@ export default function App() {
     }
   };
 
-  const handleRunDemoFallback = () => {
+  const handleRunDemoFallback = async () => {
     if (!selectedImage || isAnalyzing || !canUseDemoFallback) return;
 
     const imageSnapshot = { ...selectedImage };
@@ -388,12 +450,15 @@ export default function App() {
     clearLoadingTimer();
     setErrorMessage('');
     setErrorCode('');
+    const browserFingerprint = await extractStressFingerprintInBrowser(imageSnapshot);
     const demoResult = getDemoAnalysisForInput({
       fileName: selectedImage.fileName,
       fileSize: selectedImage.fileSize,
       sampleId: selectedImage.sampleId,
       language,
     });
+    demoResult.stressFingerprint = browserFingerprint;
+    setActiveScanId('');
     setAnalysisResult(demoResult);
     scrollToResults();
     persistScanToHistory(demoResult, imageSnapshot, language);
@@ -413,28 +478,15 @@ export default function App() {
       return;
     }
 
-    if (view === 'crop-guide') {
-      setActiveView('crop-guide');
+    if (view === 'field-tracker') {
+      setActiveView('field-tracker');
       setSelectedHistoryId(null);
-      if (typeof window !== 'undefined' && window.location.hash !== '#crop-guide') {
-        window.history.pushState(null, '', '#crop-guide');
+      if (typeof window !== 'undefined' && window.location.hash !== '#field-tracker') {
+        window.history.pushState(null, '', '#field-tracker');
       }
       requestAnimationFrame(() => {
         window.scrollTo({ top: 0, behavior: 'smooth' });
-        guideRef.current?.focus({ preventScroll: true });
-      });
-      return;
-    }
-
-    if (view === 'soil-scanner') {
-      setActiveView('soil-scanner');
-      setSelectedHistoryId(null);
-      if (typeof window !== 'undefined' && window.location.hash !== '#soil-scanner') {
-        window.history.pushState(null, '', '#soil-scanner');
-      }
-      requestAnimationFrame(() => {
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-        soilRef.current?.focus({ preventScroll: true });
+        trackerRef.current?.focus({ preventScroll: true });
       });
       return;
     }
@@ -478,6 +530,58 @@ export default function App() {
     } catch {
       // Ignore storage clear errors
     }
+  };
+
+  const handleCreateField = async (formValues) => {
+    const newField = createFieldRecord(formValues);
+    const updated = await persistTrackedFields([newField, ...trackedFields]);
+    setTrackedFields(updated);
+    setSelectedFieldId(newField.id);
+  };
+
+  const handleDeleteField = async (fieldId) => {
+    const updated = await persistTrackedFields(trackedFields.filter((f) => f.id !== fieldId));
+    setTrackedFields(updated);
+    if (selectedFieldId === fieldId) {
+      setSelectedFieldId(updated[0]?.id || '');
+    }
+  };
+
+  const handleDeleteFieldRecord = async (fieldId, recordId) => {
+    const nextFields = trackedFields.map((f) =>
+      f.id === fieldId
+        ? { ...f, records: (f.records || []).filter((r) => r.id !== recordId) }
+        : f
+    );
+    const updated = await persistTrackedFields(nextFields);
+    setTrackedFields(updated);
+  };
+
+  const handleAddObservation = async (obsPayload) => {
+    const nextFields = appendObservationToField(trackedFields, obsPayload);
+    const updated = await persistTrackedFields(nextFields);
+    setTrackedFields(updated);
+  };
+
+  const handleSaveScanToField = async (fieldId, scanResult) => {
+    let thumbUrl = '';
+    if (selectedImage) {
+      try {
+        const prepared = await prepareScanPhotoForStorage(selectedImage);
+        thumbUrl = prepared.thumbnailDataUrl || prepared.photoDataUrl || '';
+      } catch {
+        thumbUrl = '';
+      }
+    }
+    const nextFields = attachCheckRecordToField(trackedFields, {
+      fieldId,
+      entryType: 'plant_scan',
+      payload: scanResult,
+      thumbnailDataUrl: thumbUrl,
+    });
+    const updated = await persistTrackedFields(nextFields);
+    setTrackedFields(updated);
+    setSelectedFieldId(fieldId);
   };
 
   const handleAskAssistantFromHistory = (scan) => {
@@ -529,10 +633,14 @@ export default function App() {
     }
   };
 
-  const handleHeroScanClick = () => {
-    setTimeout(() => {
-      scannerRef.current?.focus({ preventScroll: true });
-    }, 400);
+  const handleHeroScanClick = (event) => {
+    event?.preventDefault();
+    if (scannerRef.current) {
+      scannerRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      setTimeout(() => {
+        scannerRef.current?.focus({ preventScroll: true });
+      }, 350);
+    }
   };
 
   const handleJumpToAssistant = () => {
@@ -562,6 +670,8 @@ export default function App() {
             scans={scanHistory}
             isLoading={isHistoryLoading}
             selectedScanId={selectedHistoryId}
+            fields={trackedFields}
+            onSavePlantIdentifier={handleUpdateScanPlantIdentifier}
             onSelectScan={(id) => {
               setSelectedHistoryId(id);
               requestAnimationFrame(() => {
@@ -575,28 +685,27 @@ export default function App() {
             onAskAssistant={handleAskAssistantFromHistory}
             historyRef={historyRef}
           />
-        ) : activeView === 'crop-guide' ? (
-          <CropGrowingGuide
-            initialCropId={guideInitialCropId}
-            onScanCrop={(cropName) => {
-              if (cropName) setLinkedCropContext(cropName);
+        ) : activeView === 'field-tracker' ? (
+          <FieldTrackerPage
+            fields={trackedFields}
+            selectedFieldId={selectedFieldId}
+            onSelectField={setSelectedFieldId}
+            onCreateField={handleCreateField}
+            onDeleteField={handleDeleteField}
+            onDeleteRecord={handleDeleteFieldRecord}
+            onAddObservation={handleAddObservation}
+            onRunPlantScanForField={(field) => {
+              if (field?.crop) setLinkedCropContext(field.crop);
+              if (field?.id) setSelectedFieldId(field.id);
               handleNavigate('home', 'scanner');
             }}
-            onOpenSoilChecker={(cropName) => {
-              if (cropName) setLinkedCropContext(cropName);
-              handleNavigate('soil-scanner', 'soil-scanner');
-            }}
-            guideRef={guideRef}
-          />
-        ) : activeView === 'soil-scanner' ? (
-          <SoilScannerPage
-            initialCrop={linkedCropContext}
-            onGoToPlantScanner={() => handleNavigate('home', 'scanner')}
-            soilRef={soilRef}
+            trackerRef={trackerRef}
           />
         ) : (
           <>
-            <Hero onCheckPlantClick={handleHeroScanClick} />
+            <Hero onCheckPlantClick={handleHeroScanClick} onNavigate={handleNavigate} />
+
+            <FeatureShowcase onNavigate={handleNavigate} />
 
             <PlantScanner
               selectedImage={selectedImage}
@@ -629,6 +738,18 @@ export default function App() {
               previewUrl={selectedImage?.previewUrl}
               isCropped={Boolean(selectedImage?.isCropped)}
               initialPlantType={linkedCropContext}
+              fields={trackedFields}
+              selectedFieldId={selectedFieldId}
+              scanHistory={scanHistory}
+              currentScanId={activeScanId}
+              currentPlantIdentifier={
+                scanHistory.find((s) => s.id === activeScanId)?.plantIdentifier ||
+                trackedFields.find((f) => f.id === selectedFieldId)?.name ||
+                linkedCropContext
+              }
+              onSavePlantIdentifier={handleUpdateScanPlantIdentifier}
+              onSaveToField={handleSaveScanToField}
+              onOpenFieldTracker={() => handleNavigate('field-tracker', 'field-tracker')}
               onReset={handleResetAndFocusScanner}
               onChooseAnother={handleChooseAnotherFromResults}
               onCropImage={handleCropFromResults}
@@ -642,15 +763,7 @@ export default function App() {
 
             <HowItWorks />
 
-            <LearnSection
-              soilCropContext={linkedCropContext}
-              onOpenCropGuide={(cropName) => {
-                if (cropName) {
-                  setGuideInitialCropId(cropName.toLowerCase().replace(/[^a-z0-9]+/g, '-'));
-                }
-                handleNavigate('crop-guide', 'crop-guide');
-              }}
-            />
+            <LearnSection />
           </>
         )}
       </main>

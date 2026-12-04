@@ -1,0 +1,124 @@
+.showcase-section {
+  background-color: var(--bg-void);
+  padding-top: clamp(1.5rem, 3vw, 2.5rem);
+  padding-bottom: clamp(2.5rem, 4.5vw, 4rem);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.showcase-header {
+  max-width: 62ch;
+  margin-bottom: 2rem;
+}
+
+.showcase-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 1.25rem;
+}
+
+.showcase-card {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  width: 100%;
+  text-align: left;
+  padding: 1.35rem 1.45rem;
+  border-radius: var(--radius-lg);
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-soft);
+  cursor: pointer;
+  transition:
+    transform var(--transition-base),
+    box-shadow var(--transition-base),
+    border-color var(--transition-base);
+}
+
+.showcase-card:hover {
+  transform: translateY(-3px);
+  border-color: var(--border-selected);
+  box-shadow: var(--shadow-hover);
+}
+
+.showcase-medallion {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  flex-shrink: 0;
+}
+
+.showcase-thumb {
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 3px solid var(--bg-card-elevated);
+  box-shadow: 0 8px 18px rgba(27, 20, 16, 0.16);
+}
+
+.showcase-icon-badge {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--gradient-primary);
+  color: var(--btn-primary-text);
+  border: 2px solid var(--bg-panel);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 10px rgba(27, 20, 16, 0.2);
+}
+
+.showcase-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.38rem;
+  min-width: 0;
+}
+
+.showcase-card-title {
+  font-size: 1.2rem;
+  color: var(--text-heading);
+}
+
+.showcase-card-desc {
+  font-size: 0.92rem;
+  color: var(--text-secondary);
+  line-height: 1.55;
+}
+
+.showcase-card-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.25rem;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--mint-300);
+}
+
+.showcase-card:hover .showcase-card-cta {
+  text-decoration: underline;
+}
+
+@media (max-width: 820px) {
+  .showcase-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 520px) {
+  .showcase-card {
+    padding: 1.1rem;
+    gap: 1rem;
+  }
+
+  .showcase-medallion,
+  .showcase-thumb {
+    width: 78px;
+    height: 78px;
+  }
+}

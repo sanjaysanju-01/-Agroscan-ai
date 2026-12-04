@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BookOpen, Droplets, Globe, History, Leaf, Menu, X } from 'lucide-react';
+import { Globe, History, Leaf, MapPin, Menu, X } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { TRANSLATIONS } from '../i18n/translations';
 import './Navbar.css';
@@ -59,7 +59,7 @@ export default function Navbar({
 
   return (
     <header className="site-header">
-      <div className="container nav-inner">
+      <div className="nav-inner">
         <a
           href="#top"
           className="brand-link"
@@ -83,22 +83,13 @@ export default function Navbar({
             {t.scanner}
           </a>
           <a
-            href="#crop-guide"
-            className={`nav-link nav-guide-link ${activeView === 'crop-guide' ? 'is-active' : ''}`}
-            aria-current={activeView === 'crop-guide' ? 'page' : undefined}
-            onClick={(e) => handleLinkClick(e, 'crop-guide', 'crop-guide')}
+            href="#field-tracker"
+            className={`nav-link nav-guide-link ${activeView === 'field-tracker' ? 'is-active' : ''}`}
+            aria-current={activeView === 'field-tracker' ? 'page' : undefined}
+            onClick={(e) => handleLinkClick(e, 'field-tracker', 'field-tracker')}
           >
-            <BookOpen size={15} aria-hidden="true" />
-            <span>{t.cropGuide}</span>
-          </a>
-          <a
-            href="#soil-scanner"
-            className={`nav-link nav-guide-link ${activeView === 'soil-scanner' ? 'is-active' : ''}`}
-            aria-current={activeView === 'soil-scanner' ? 'page' : undefined}
-            onClick={(e) => handleLinkClick(e, 'soil-scanner', 'soil-scanner')}
-          >
-            <Droplets size={15} aria-hidden="true" />
-            <span>{t.soilScanner}</span>
+            <MapPin size={15} aria-hidden="true" />
+            <span>{t.fieldTracker}</span>
           </a>
           <a
             href="#history"
@@ -167,22 +158,13 @@ export default function Navbar({
               {t.scanner}
             </a>
             <a
-              href="#crop-guide"
-              className={`nav-mobile-link nav-mobile-guide ${activeView === 'crop-guide' ? 'is-active' : ''}`}
-              aria-current={activeView === 'crop-guide' ? 'page' : undefined}
-              onClick={(e) => handleLinkClick(e, 'crop-guide', 'crop-guide')}
+              href="#field-tracker"
+              className={`nav-mobile-link nav-mobile-guide ${activeView === 'field-tracker' ? 'is-active' : ''}`}
+              aria-current={activeView === 'field-tracker' ? 'page' : undefined}
+              onClick={(e) => handleLinkClick(e, 'field-tracker', 'field-tracker')}
             >
-              <BookOpen size={16} aria-hidden="true" />
-              <span>{t.cropGuide}</span>
-            </a>
-            <a
-              href="#soil-scanner"
-              className={`nav-mobile-link nav-mobile-guide ${activeView === 'soil-scanner' ? 'is-active' : ''}`}
-              aria-current={activeView === 'soil-scanner' ? 'page' : undefined}
-              onClick={(e) => handleLinkClick(e, 'soil-scanner', 'soil-scanner')}
-            >
-              <Droplets size={16} aria-hidden="true" />
-              <span>{t.soilScanner}</span>
+              <MapPin size={16} aria-hidden="true" />
+              <span>{t.fieldTracker}</span>
             </a>
             <a
               href="#history"

@@ -125,14 +125,6 @@ export function searchCropGuides(query = '', language = 'en') {
     .map((entry) => entry.crop);
 }
 
-export function getSoilDatasetSummary() {
-  return {
-    totalRows: CROP_GUIDE_DATA.soilTotalRows,
-    source: CROP_GUIDE_DATA.sources.soilHealth,
-    summary: CROP_GUIDE_DATA.soilSummary,
-  };
-}
-
 function buildCareTipsFromCrop(crop, language = 'en') {
   const isKn = language === 'kn';
   const corpus = crop.problems
@@ -351,85 +343,4 @@ export function buildCropGuideDetails({
     monitoring: buildMonitoringAndPhotoAdvice(crop, language),
     environmentNotes: buildLocationAndEnvironmentNotes({ location, environment, language }),
   };
-}
-
-export function evaluateSoilQuickCheck({
-  moisture = '',
-  ph = '',
-  drainage = '',
-  language = 'en',
-}) {
-  const isKn = language === 'kn';
-  const healthy = CROP_GUIDE_DATA.soilSummary.Healthy;
-  const highStress = CROP_GUIDE_DATA.soilSummary['High Stress'];
-  const findings = [];
-
-  const moistNum = moisture === '' ? null : Number(moisture);
-  const phNum = ph === '' ? null : Number(ph);
-
-  if (moistNum !== null && Number.isFinite(moistNum)) {
-    if (moistNum < 20) {
-      findings.push(
-        isKn
-          ? `ಮಣ್ಣಿನ ತೇವಾಂಶ (${moistNum}%) ಕಡಿಮೆ ಇದೆ: Plant-Health ಡೇಟಾಸೆಟ್‌ನಲ್ಲಿ ಹೆಚ್ಚು ಒತ್ತಡದ (High Stress) ಸಸ್ಯಗಳು ಸರಾಸರಿ ${highStress.moisture.avg}% ತೇವಾಂಶ ಹೊಂದಿದ್ದವು (ಆರೋಗ್ಯಕರ ವ್ಯಾಪ್ತಿ ${healthy.moisture.min}–${healthy.moisture.max}%).`
-          : `Moisture (${moistNum}%) is in a drier range: in ${CROP_GUIDE_DATA.sources.soilHealth}, High Stress rows averaged ${highStress.moisture.avg}% moisture compared with ${healthy.moisture.min}–${healthy.moisture.max}% in Healthy rows.`
-      );
-    } else if (moistNum >= healthy.moisture.min && moistNum <= healthy.moisture.max) {
-      findings.push(
-        isKn
-          ? `ಮಣ್ಣಿನ ತೇವಾಂಶ (${moistNum}%) ಡೇಟಾಸೆಟ್‌ನ ಆರೋಗ್ಯಕರ ವ್ಯಾಪ್ತಿ (${healthy.moisture.min}–${healthy.moisture.max}%) ಒಳಗಿದೆ.`
-          : `Moisture (${moistNum}%) falls inside the Healthy sample range (${healthy.moisture.min}–${healthy.moisture.max}%) in ${CROP_GUIDE_DATA.sources.soilHealth}.`
-      );
-    } else if (moistNum > 45) {
-      findings.push(
-        isKn
-          ? `ಮಣ್ಣಿನ ತೇವಾಂಶ (${moistNum}%) ಹೆಚ್ಚಾಗಿರಬಹುದು: ನೀರು ನಿಲ್ಲುವಿಕೆಯಿಂದ ಬೇರು ಕೊಳೆಯುವ ಅಪಾಯ ತಪ್ಪಿಸಲು ಮಣ್ಣಿನ ಬಸಿದುಹೋಗುವಿಕೆ ಪರಿಶೀಲಿಸಿ.`
-          : `Moisture (${moistNum}%) appears quite high—check pot or bed drainage so roots do not become waterlogged.`
-      );
-    } else {
-      findings.push(
-        isKn
-          ? `ಮಣ್ಣಿನ ತೇವಾಂಶ (${moistNum}%) ಮಧ್ಯಮ ಮಟ್ಟದಲ್ಲಿದೆ (ಆರೋಗ್ಯಕರ ಡೇಟಾಸೆಟ್ ಸರಾಸರಿ ${healthy.moisture.avg}%).`
-          : `Moisture (${moistNum}%) is near the moderate dataset range (Healthy samples averaged ${healthy.moisture.avg}%).`
-      );
-    }
-  }
-
-  if (phNum !== null && Number.isFinite(phNum)) {
-    if (phNum < 5.5 || phNum > 7.5) {
-      findings.push(
-        isKn
-          ? `ಮಣ್ಣಿನ pH (${phNum}) ಸಾಮಾನ್ಯ ಕೃಷಿ ವ್ಯಾಪ್ತಿ (${healthy.ph.min}–${healthy.ph.max}) ಕ್ಕಿಂತ ಹೊರಗಿದೆ; ನಿಖರ ಮಣ್ಣು ಪರೀಕ್ಷೆ ಮಾಡಿಸಲು ಸಲಹೆ ನೀಡಲಾಗುತ್ತದೆ.`
-          : `Soil pH (${phNum}) is outside the ${healthy.ph.min}–${healthy.ph.max} range observed across the 1,200 plant-health dataset samples; confirm with a lab soil test before amending.`
-      );
-    } else {
-      findings.push(
-        isKn
-          ? `ಮಣ್ಣಿನ pH (${phNum}) ಡೇಟಾಸೆಟ್‌ನ ಗಮನಿಸಿದ ವ್ಯಾಪ್ತಿ (${healthy.ph.min}–${healthy.ph.max}) ಒಳಗಿದೆ.`
-          : `Soil pH (${phNum}) is within the general ${healthy.ph.min}–${healthy.ph.max} range observed in the plant-health dataset.`
-      );
-    }
-  }
-
-  if (drainage === 'soggy') {
-    findings.push(
-      isKn
-        ? 'ನೀರು ನಿಲ್ಲುವ / ಒದ್ದೆ ಮಣ್ಣು: ಮುಂದಿನ ನೀರು ಹಾಕುವ ಮೊದಲು ಮೇಲ್ಮೈ 1 ಇಂಚು ಮಣ್ಣು ಒಣಗಲು ಬಿಡಿ ಮತ್ತು ಕುಂಡ/ಮಡಿ ಬಸಿಗಾಲುವೆ ರಂಧ್ರಗಳನ್ನು ತೆರೆಯಿರಿ.'
-        : 'Soggy / standing moisture: Let the top 1 inch of soil dry before watering again and clear pot or bed drainage outlets.'
-    );
-  } else if (drainage === 'dry') {
-    findings.push(
-      isKn
-        ? 'ಒಣ / ಗಟ್ಟಿಯಾದ ಮಣ್ಣು: ಬೆಳಿಗ್ಗೆ ಸಮಯದಲ್ಲಿ ಗಿಡದ ಬುಡಕ್ಕೆ ನಿಧಾನವಾಗಿ ನೀರು ಹಾಕಿ ಮತ್ತು ತೇವಾಂಶ ಉಳಿಸಲು ಒಣ ಮಲ್ಚ್ ಬಳಸಿ.'
-        : 'Dry / crusted surface: Water deeply at the soil line in the morning and add organic mulch to slow evaporation.'
-    );
-  } else if (drainage === 'moist') {
-    findings.push(
-      isKn
-        ? 'ಸಮತೋಲಿತ ತೇವಾಂಶ: ಹಿತವಾದ ತೇವಾಂಶವಿರುವುದು ಬೇರಿನ ಆರೋಗ್ಯಕ್ಕೆ ಒಳ್ಳೆಯದು; ನಿಯಮಿತವಾಗಿ ಎಲೆಗಳ ಕೆಳಭಾಗವನ್ನು ಪರಿಶೀಲಿಸಿ.'
-        : 'Balanced moist soil: Even, well-drained moisture supports steady root uptake—continue routine leaf checks.'
-    );
-  }
-
-  return findings;
 }

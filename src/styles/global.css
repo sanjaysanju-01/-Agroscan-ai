@@ -17,10 +17,10 @@ body {
   color: var(--text-primary);
   background-color: var(--bg-void);
   background-image:
-    radial-gradient(rgba(5, 150, 105, 0.085) 1px, transparent 1px),
-    radial-gradient(circle at 12% 8%, rgba(167, 243, 208, 0.42), transparent 46%),
-    radial-gradient(circle at 88% 82%, rgba(204, 251, 241, 0.4), transparent 46%);
-  background-size: 26px 26px, 100% 100%, 100% 100%;
+    radial-gradient(rgba(43, 32, 25, 0.045) 1px, transparent 1px),
+    radial-gradient(circle at 10% 15%, rgba(63, 132, 73, 0.07), transparent 44%),
+    radial-gradient(circle at 90% 85%, rgba(161, 98, 7, 0.06), transparent 46%);
+  background-size: 24px 24px, 100% 100%, 100% 100%;
   overflow-x: clip;
   -webkit-font-smoothing: antialiased;
 }

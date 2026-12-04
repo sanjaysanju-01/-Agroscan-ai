@@ -1,0 +1,24 @@
+# AgroScan AI - Python Dependencies
+# Verified against Python 3.13 workspace environment
+
+# Web interface & visualization
+streamlit>=1.66.1
+plotly>=7.1.0
+pandas>=3.0.6
+
+# Trained PyTorch ResNet-34 Plant Disease Model (models/best_resnet34_plantdisease.pth)
+torch>=2.15.0
+torchvision>=0.29.2
+
+# Image processing & numerical features
+numpy>=2.5.3
+pillow>=13.0.0
+
+# External API requests (optional AgroGuide LLM & Weather Check-In APIs)
+requests>=2.34.2
+
+# Optional imaging speedup (AgroSignal AI automatically falls back to NumPy + Pillow when absent)
+# opencv-python>=4.10.0
+
+# Note: No TensorFlow/Keras (.h5/.keras) model exists in this repository;
+# the active trained leaf detector uses PyTorch ResNet-34 (models/best_resnet34_plantdisease.pth).

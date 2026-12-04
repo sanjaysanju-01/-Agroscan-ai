@@ -149,18 +149,46 @@ def load_kaggle_disease_records() -> list[dict[str, str]]:
     return list(records_by_key.values())
 
 
+KANNADA_QUERY_ALIASES = {
+    "ಟೊಮೇಟೊ": "tomato",
+    "ಆಲೂಗಡ್ಡೆ": "potato",
+    "ಭತ್ತ": "rice",
+    "ಮೆಕ್ಕೆಜೋಳ": "corn maize",
+    "ದ್ರಾಕ್ಷಿ": "grape",
+    "ಕುಂಬಳ": "squash",
+    "ಸೇಬು": "apple",
+    "ಮೆಣಸಿನಕಾಯಿ": "pepper",
+    "ಬೂದಿ": "powdery mildew",
+    "ಅಂಗಮಾರಿ": "blight",
+    "ಚುಕ್ಕೆ": "leaf spot",
+    "ತುಕ್ಕು": "rust",
+    "ಹಳದಿ": "yellow chlorosis",
+    "ಕಂದು": "brown blight necrotic",
+    "ನೀರು": "water moisture",
+    "ಗೊಬ್ಬರ": "fertilizer nutrient soil",
+    "ಕೀಟ": "pest mite aphid",
+}
+
+
+def _expand_multilingual_query(query: str) -> str:
+    text = str(query or "")
+    extras = [eng for kn, eng in KANNADA_QUERY_ALIASES.items() if kn in text]
+    return f"{text} {' '.join(extras)}".strip()
+
+
 def search_disease_records(
     records: list[dict[str, str]],
     query: str,
     limit: int = 3,
 ) -> list[dict[str, str]]:
+    expanded = _expand_multilingual_query(query)
     tokens = [
         tok
-        for tok in re.findall(r"[a-z0-9]+", str(query or "").lower())
-        if len(tok) >= 3 and tok not in {"the", "and", "for", "with", "leaf", "plant"}
+        for tok in re.findall(r"[a-z0-9]+", expanded.lower())
+        if len(tok) >= 3 and tok not in {"the", "and", "for", "with", "leaf", "plant", "how", "what", "why", "can"}
     ]
     if not tokens:
-        return records[:limit]
+        return []
 
     scored: list[tuple[int, dict[str, str]]] = []
     for rec in records:
@@ -318,9 +346,10 @@ def ask_agroguide(
             }
 
     q_lower = q.lower()
+    expanded_q = _expand_multilingual_query(q).lower()
     asks_prevention = bool(
-        re.search(r"\b(prevent|avoid|spread|water|airflow|protect|next)\b", q_lower)
-        or re.search(r"ತಡೆಯ|ಹರಡ|ನೀರು|ಗಾಳಿ|ರಕ್ಷಿ|ಮುಂದಿನ", q)
+        re.search(r"\b(prevent|avoid|spread|airflow|protect|next)\b", q_lower)
+        or re.search(r"ತಡೆಯ|ಹರಡ|ಗಾಳಿ|ರಕ್ಷಿ|ಮುಂದಿನ", q)
     )
     asks_safety = bool(
         re.search(r"\b(safe|pet|bee|pollinator|eat|edible|harvest|spray|dose)\b", q_lower)
@@ -330,6 +359,53 @@ def ask_agroguide(
         re.search(r"\b(treat|care|fix|cure|help|remedy|do)\b", q_lower)
         or re.search(r"ಚಿಕಿತ್ಸೆ|ಆರೈಕೆ|ಪರಿಹಾರ|ಮಾಡಬೇಕು|ಸರಿ", q)
     )
+    asks_water = bool(
+        re.search(r"\b(water|watering|irrigate|irrigation|moisture|rain|wet|dry|drought)\b", expanded_q)
+        or "ನೀರು" in q
+    )
+    asks_yellow_soil = bool(
+        re.search(r"\b(yellow|yellowing|chlorosis|pale|fertilizer|compost|nutrient|nitrogen|soil|manure)\b", expanded_q)
+        or re.search(r"ಹಳದಿ|ಗೊಬ್ಬರ|ಮಣ್ಣು|ಪೋಷಕ", q)
+    )
+    asks_pests = bool(
+        re.search(r"\b(pest|insect|bug|mite|aphid|whitefly|worm|caterpillar|curl)\b", expanded_q)
+        or re.search(r"ಕೀಟ|ಹುಳು|ನುಸಿ|ಸುರುಳಿ", q)
+    )
+    asks_fingerprint = bool(
+        re.search(r"\b(fingerprint|agrosignal|stress|spot coverage|texture|edge|vector|score)\b", q_lower)
+        or re.search(r"ಫಿಂಗರ್|ಒತ್ತಡ|ಸೂಚಕ", q)
+    )
+
+    # First check if user specifically named a crop/disease in their prompt (e.g. asking about potato blight after scanning cherry)
+    topic_matches = search_disease_records(records, q, limit=2)
+    scan_crop_lower = str((scan_result or {}).get("plant_name") or "").lower()
+    asked_other_crop = bool(
+        topic_matches
+        and scan_result
+        and topic_matches[0]["crop_type"].lower() not in scan_crop_lower
+        and any(tok in expanded_q for tok in topic_matches[0]["crop_type"].lower().split())
+    )
+
+    if asked_other_crop:
+        top = topic_matches[0]
+        if is_kn:
+            answer = (
+                f"ನೀವು ಕೇಳಿದ **{format_crop_kn(top['crop_type'])} — {format_disease_kn(top['disease_name'])}** ({top['disease_category']}) ಕುರಿತು ಮಾಹಿತಿ: "
+                f"ಲಕ್ಷಣಗಳು: {top['symptoms']}. "
+                f"ಸುರಕ್ಷಿತ ಆರೈಕೆ: {top['biological_control']}. ತಡೆಗಟ್ಟುವಿಕೆ: {top['prevention_method']}."
+            )
+        else:
+            answer = (
+                f"Regarding **{top['crop_type']} — {top['disease_name']}** ({top['disease_category']}): "
+                f"Visible signs include {top['symptoms']}. "
+                f"Low-risk care starts with {top['biological_control']}, and prevention focuses on {top['prevention_method']}."
+            )
+        return {
+            "answer": answer,
+            "used_scan_context": False,
+            "provider": "agroguide-local",
+            "matched_records": [f"{top['crop_type']}: {top['disease_name']}"],
+        }
 
     # Check if a clear scan result exists
     if scan_result and scan_result.get("is_clear_image"):
@@ -341,6 +417,41 @@ def ask_agroguide(
         prevention = scan_result.get("prevention_steps") or []
         safety = scan_result.get("safety_guidance") or {}
         products = scan_result.get("product_options") or []
+
+        if asks_fingerprint and scan_result.get("stress_fingerprint", {}).get("status") == "ok":
+            feats = scan_result["stress_fingerprint"].get("features") or {}
+            answer = (
+                f"{crop} ಚಿತ್ರದ AgroSignal ದೃಶ್ಯ ಒತ್ತಡ ಸೂಚಕಗಳು (ಪ್ರಾಯೋಗಿಕ): ಹಳದಿ={feats.get('yellow_ratio', 0):.2f}, ಕಂದು={feats.get('brown_ratio', 0):.2f}, "
+                f"ಚುಕ್ಕೆ ವ್ಯಾಪ್ತಿ={feats.get('spot_coverage', 0):.2f}, ವಿನ್ಯಾಸ={feats.get('texture_variation', 0):.2f}. ಒಂದೇ ಸಸ್ಯವನ್ನು ಒಂದೇ ಬೆಳಕಿನಲ್ಲಿ ಹೋಲಿಸಿ."
+                if is_kn
+                else f"Your {crop} scan's AgroSignal experimental visual indicators: yellow={feats.get('yellow_ratio', 0):.2f}, brown={feats.get('brown_ratio', 0):.2f}, "
+                f"spot coverage={feats.get('spot_coverage', 0):.2f}, texture variation={feats.get('texture_variation', 0):.2f}. Compare repeat photos of the same plant under similar lighting."
+            )
+            return {"answer": answer, "used_scan_context": True, "provider": "agroguide-local", "matched_records": [f"{crop}: AgroSignal"]}
+
+        if asks_water:
+            answer = (
+                f"{crop} ಸಸ್ಯಕ್ಕೆ ಸುರಕ್ಷಿತ ನೀರು ಹಾಕುವ ಕ್ರಮ: ಬೆಳಿಗ್ಗೆ ಸಮಯದಲ್ಲಿ ಎಲೆಗಳನ್ನು ಒದ್ದೆ ಮಾಡದೆ ಮಣ್ಣಿನ ಬುಡಕ್ಕೆ ಮಾತ್ರ ನೀರು ಹಾಕಿ. ಮಣ್ಣು ತೇವವಾಗಿದೆಯೇ ಎಂದು ಬೆರಳಿನಿಂದ ಪರೀಕ್ಷಿಸಿ ನಂತರವೇ ನೀರು ಕೊಡಿ."
+                if is_kn
+                else f"Safe watering advice for {crop}: water directly at the soil line in the early morning so leaves stay dry by midday, avoid overhead splashing, and check soil moisture before watering again."
+            )
+            return {"answer": answer, "used_scan_context": True, "provider": "agroguide-local", "matched_records": [f"{crop}: Watering"]}
+
+        if asks_yellow_soil:
+            answer = (
+                f"{crop} ಎಲೆಗಳು ಹಳದಿಯಾಗುತ್ತಿದ್ದರೆ ಮಣ್ಣಿನ ನೀರಿನ ಬಸಿ (drainage), ಬೇರಿನ ತೇವಾಂಶ ಮತ್ತು ಸಾವಯವ ಕಾಂಪೋಸ್ಟ್/ಪೋಷಕಾಂಶ ಸಮತೋಲನವನ್ನು ಪರಿಶೀಲಿಸಿ. ಹೆಚ್ಚಿನ ಎಲೆಗಳು ಹಳದಿಯಾಗಿದ್ದರೆ ಸ್ಥಳೀಯ ಕೃಷಿ ಕೇಂದ್ರದಲ್ಲಿ ಮಣ್ಣು ಪರೀಕ್ಷೆ ಮಾಡಿಸಿ."
+                if is_kn
+                else f"If {crop} leaves are turning yellow, check soil drainage (overwatering often yellows lower leaves), gentle organic compost nutrition, and older shaded leaves. Test soil locally before applying strong fertilizers."
+            )
+            return {"answer": answer, "used_scan_context": True, "provider": "agroguide-local", "matched_records": [f"{crop}: Soil & Yellowing"]}
+
+        if asks_pests:
+            answer = (
+                f"{crop} ಎಲೆಗಳ ಕೆಳಭಾಗದಲ್ಲಿ ಕೀಟ, ಬಿಳಿ ನೊಣ ಅಥವಾ ಜೇಡ ನುಸಿಗಳಿವೆಯೇ ಎಂದು ಪರಿಶೀಲಿಸಿ. ಸೌಮ್ಯ ಕೀಟಗಳಿಗೆ ಬೇವಿನ ಎಣ್ಣೆ (Neem-based care) ಅಥವಾ ನೀರಿನ ಸ್ಪ್ರೇ ಬಗ್ಗೆ ಲೇಬಲ್ ಸೂಚನೆ ಓದಿ ಬಳಸಿ."
+                if is_kn
+                else f"Inspect the underside of {crop} leaves with good light for aphids, whiteflies, or spider mites. Remove heavily curled tips manually and confirm any gentle soap/neem label instructions locally."
+            )
+            return {"answer": answer, "used_scan_context": True, "provider": "agroguide-local", "matched_records": [f"{crop}: Pests"]}
 
         if scan_result.get("status_tone") == "healthy":
             answer = (
@@ -432,7 +543,67 @@ def ask_agroguide(
             "matched_records": [f"{crop}: {disease}"],
         }
 
-    # Unclear image warning if latest scan failed quality check
+    # Topic advice even before scanning any plant photo
+    if topic_matches:
+        top = topic_matches[0]
+        if is_kn:
+            answer = (
+                f"Kaggle ಬೆಳೆ-ರೋಗ ಉಲ್ಲೇಖದಿಂದ **{format_crop_kn(top['crop_type'])} — {format_disease_kn(top['disease_name'])}** ({top['disease_category']}) ಮಾಹಿತಿ: "
+                f"ಗಮನಿಸಬೇಕಾದ ಲಕ್ಷಣಗಳು: {top['symptoms']}. "
+                f"ಕಡಿಮೆ-ಅಪಾಯದ ಆರೈಕೆ: {top['biological_control']}. ತಡೆಗಟ್ಟುವಿಕೆ: {top['prevention_method']}. "
+                "ನಿಮ್ಮ ಸಸ್ಯದ ಎಲೆ ಫೋಟೋವನ್ನು AgroScan AI ವಿಭಾಗದಲ್ಲಿ ಸ್ಕ್ಯಾನ್ ಮಾಡಿದರೆ ಇನ್ನೂ ನಿಖರ ಮಾರ್ಗದರ್ಶನ ಸಿಗುತ್ತದೆ."
+            )
+        else:
+            answer = (
+                f"From the synced crop-care reference for **{top['crop_type']} — {top['disease_name']}** ({top['disease_category']}): "
+                f"visible signs include {top['symptoms']}. "
+                f"Low-risk care starts with {top['biological_control']}, and prevention focuses on {top['prevention_method']}. "
+                "Scan a leaf photo in Plant Scanner for screening tailored to your specific plant."
+            )
+        return {
+            "answer": answer,
+            "used_scan_context": False,
+            "provider": "agroguide-local",
+            "matched_records": [f"{m['crop_type']}: {m['disease_name']}" for m in topic_matches],
+        }
+
+    if asks_water:
+        return {
+            "answer": (
+                "ಸಾಮಾನ್ಯ ನೀರಾವರಿ ಸಲಹೆ: ಬೆಳಿಗ್ಗೆ ಸಮಯದಲ್ಲಿ ಎಲೆಗಳಿಗೆ ಅಲ್ಲದೆ ಮಣ್ಣಿನ ಬುಡಕ್ಕೆ ನೀರು ಹಾಕಿ. ಮಣ್ಣು 2 ಇಂಚು ಆಳದಲ್ಲಿ ಒಣಗಿದಾಗ ಮಾತ್ರ ನೀರು ಕೊಡಿ."
+                if is_kn
+                else "General watering tip: water directly at the root soil line in the morning so leaves stay dry, ensure pots/beds drain well, and water only when the top 1–2 inches of soil feel dry."
+            ),
+            "used_scan_context": False,
+            "provider": "agroguide-local",
+            "matched_records": ["General: Watering"],
+        }
+
+    if asks_yellow_soil:
+        return {
+            "answer": (
+                "ಎಲೆಗಳು ಹಳದಿಯಾಗಲು ಹೆಚ್ಚುವರಿ ನೀರು, ಮಣ್ಣಿನ ಪೋಷಕಾಂಶ ಕೊರತೆ (ಸಾರಜನಕ) ಅಥವಾ ಬಿಸಿಲಿನ ಒತ್ತಡ ಕಾರಣವಾಗಬಹುದು. ಬುಡದ ಬಸಿ ಪರಿಶೀಲಿಸಿ, ಕಾಂಪೋಸ್ಟ್ ಸೇರಿಸಿ ಮತ್ತು ಎಲೆಯ ಫೋಟೋವನ್ನು Plant Scanner ನಲ್ಲಿ ಪರೀಕ್ಷಿಸಿ."
+                if is_kn
+                else "Leaf yellowing can come from overwatering, poor root drainage, low nitrogen/nutrients, or age on lower leaves. Check soil drainage, refresh organic compost, and upload a leaf photo in Plant Scanner to check for spots."
+            ),
+            "used_scan_context": False,
+            "provider": "agroguide-local",
+            "matched_records": ["General: Yellowing & Soil"],
+        }
+
+    if asks_pests:
+        return {
+            "answer": (
+                "ಕೀಟ/ಹುಳು ಲಕ್ಷಣಗಳಿದ್ದರೆ ಎಲೆಯ ಕೆಳಭಾಗವನ್ನು ಪರಿಶೀಲಿಸಿ, ಹಾನಿಗೊಳಗಾದ ಕೊಂಬೆಗಳನ್ನು ತೆಗೆದುಹಾಕಿ ಮತ್ತು ಸ್ಥಳೀಯ ಕೃಷಿ ತಜ್ಞರ ಸಲಹೆಯಂತೆ ಸುರಕ್ಷಿತ ಕ್ರಮ ಅನುಸರಿಸಿ."
+                if is_kn
+                else "Check under leaves for aphids, whiteflies, or mites; wash hardy foliage gently or prune infested tips cleanly, and follow local label guidance for low-risk horticultural care."
+            ),
+            "used_scan_context": False,
+            "provider": "agroguide-local",
+            "matched_records": ["General: Pests"],
+        }
+
+    # Unclear image warning if latest scan failed quality check and question wasn't crop/topic-specific
     if scan_result and not scan_result.get("is_clear_image"):
         reason = scan_result.get("image_quality_note", "")
         answer = (
@@ -449,36 +620,10 @@ def ask_agroguide(
             "matched_records": [],
         }
 
-    # No scan context yet -> ground in Kaggle records without pretending a photo was scanned
-    matches = search_disease_records(records, q, limit=2)
-    if matches:
-        top = matches[0]
-        if is_kn:
-            answer = (
-                f"ನೀವು ಇನ್ನೂ ಎಲೆಯ ಫೋಟೋವನ್ನು ಸ್ಕ್ಯಾನ್ ಮಾಡಿಲ್ಲ. Kaggle ಬೆಳೆ-ರೋಗ ಉಲ್ಲೇಖದಿಂದ ಸಾಮಾನ್ಯ ಮಾಹಿತಿ: "
-                f"{format_crop_kn(top['crop_type'])} — {format_disease_kn(top['disease_name'])} ({top['disease_category']}). "
-                f"ಗಮನಿಸಬೇಕಾದ ಲಕ್ಷಣಗಳು: {top['symptoms']}. "
-                f"ಕಡಿಮೆ-ಅಪಾಯದ ಆರೈಕೆ: {top['biological_control']}. ತಡೆಗಟ್ಟುವಿಕೆ: {top['prevention_method']}. "
-                "ಉತ್ತಮ ಸಲಹೆಗಾಗಿ AgroScan AI ವಿಭಾಗದಲ್ಲಿ ಎಲೆಯ ಫೋಟೋ ಸ್ಕ್ಯಾನ್ ಮಾಡಿ."
-            )
-        else:
-            answer = (
-                f"I have not analyzed a leaf photo yet, so here is general guidance from the synced Kaggle crop reference. "
-                f"For {top['crop_type']} {top['disease_name']} ({top['disease_category']}): visible signs include {top['symptoms']}. "
-                f"Low-risk care starts with {top['biological_control']}, and prevention focuses on {top['prevention_method']}. "
-                "Scan a leaf photo in AgroScan AI for screening tailored to your plant."
-            )
-        return {
-            "answer": answer,
-            "used_scan_context": False,
-            "provider": "agroguide-local",
-            "matched_records": [f"{m['crop_type']}: {m['disease_name']}" for m in matches],
-        }
-
     answer = (
-        "ನಾನು ಇನ್ನೂ ಎಲೆಯ ಫೋಟೋವನ್ನು ಸ್ಕ್ಯಾನ್ ಮಾಡಿಲ್ಲ. ದಯವಿಟ್ಟು AgroScan AI ವಿಭಾಗದಲ್ಲಿ ಎಲೆಯ ಫೋಟೋವನ್ನು ಅಪ್‌ಲೋಡ್ ಮಾಡಿ ಅಥವಾ ನಿರ್ದಿಷ್ಟ ಬೆಳೆ/ಲಕ್ಷಣದ ಬಗ್ಗೆ ಕೇಳಿ (ಉದಾ: ಟೊಮೇಟೊ ಅರ್ಲಿ ಬ್ಲೈಟ್, ಬೂದಿ ರೋಗ, ನೀರು ಹಾಕುವ ವಿಧಾನ)."
+        "ನಾನು ಇನ್ನೂ ಎಲೆಯ ಫೋಟೋವನ್ನು ಸ್ಕ್ಯಾನ್ ಮಾಡಿಲ್ಲ. Plant Scanner ನಲ್ಲಿ ಎಲೆಯ ಫೋಟೋ ಸ್ಕ್ಯಾನ್ ಮಾಡಿ ಅಥವಾ ಯಾವುದೇ ಬೆಳೆ, ರೋಗ, ನೀರು, ಗೊಬ್ಬರ ಅಥವಾ ಕೀಟದ ಬಗ್ಗೆ ಕೇಳಿ (ಉದಾ: ಟೊಮೇಟೊ ಅರ್ಲಿ ಬ್ಲೈಟ್, ಬೂದಿ ರೋಗ, ಎಲೆ ಹಳದಿ)."
         if is_kn
-        else "I have not scanned a plant photo yet. Upload a clear leaf photo in AgroScan AI, or ask about a specific crop or symptom (for example: Tomato early blight, powdery mildew, or safe watering)."
+        else "I have not scanned a plant photo yet. Upload a leaf photo in Plant Scanner, or ask about any crop, symptom, watering, soil, or pest (for example: Tomato early blight, powdery mildew, yellowing leaves)."
     )
     return {
         "answer": answer,

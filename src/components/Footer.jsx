@@ -36,11 +36,8 @@ export default function Footer({ onNavigate }) {
           <a href="#scanner" onClick={(e) => handleLinkClick(e, 'home', 'scanner')}>
             {tNav.scanner}
           </a>
-          <a href="#crop-guide" onClick={(e) => handleLinkClick(e, 'crop-guide', 'crop-guide')}>
-            {tNav.cropGuide}
-          </a>
-          <a href="#soil-scanner" onClick={(e) => handleLinkClick(e, 'soil-scanner', 'soil-scanner')}>
-            {tNav.soilScanner}
+          <a href="#field-tracker" onClick={(e) => handleLinkClick(e, 'field-tracker', 'field-tracker')}>
+            {tNav.fieldTracker}
           </a>
           <a href="#history" onClick={(e) => handleLinkClick(e, 'history', 'history')}>
             {tNav.history}

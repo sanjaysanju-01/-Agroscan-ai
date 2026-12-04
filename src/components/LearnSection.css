@@ -163,133 +163,6 @@
   border-top: 1px dashed var(--border-subtle);
 }
 
-.soil-checker-block {
-  margin-top: clamp(2.25rem, 4.5vw, 3.25rem);
-  padding: clamp(1.35rem, 3vw, 2rem);
-  border-radius: var(--radius-xl);
-  background: var(--bg-panel);
-  border: 1px solid var(--border-strong);
-  box-shadow: var(--shadow-card);
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.soil-checker-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.soil-source-note {
-  margin-top: 0.4rem;
-  font-size: 0.84rem;
-  color: var(--text-muted);
-}
-
-.soil-source-note code {
-  color: var(--mint-300);
-  background: var(--bg-card);
-  padding: 0.1rem 0.4rem;
-  border-radius: 6px;
-}
-
-.soil-crop-context-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  width: fit-content;
-  padding: 0.35rem 0.85rem;
-  border-radius: var(--radius-pill);
-  background: var(--mint-soft-strong);
-  border: 1px solid var(--border-selected);
-  color: var(--mint-300);
-  font-size: 0.85rem;
-  font-weight: 700;
-}
-
-.soil-inputs-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.95rem;
-}
-
-.soil-field {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-}
-
-.soil-field-wide {
-  grid-column: 1 / -1;
-}
-
-.soil-field-label {
-  font-size: 0.85rem;
-  font-weight: 700;
-  color: var(--text-heading);
-}
-
-.soil-field-input {
-  width: 100%;
-  padding: 0.65rem 0.85rem;
-  border-radius: var(--radius-sm);
-  border: 1.5px solid var(--border-strong);
-  background: var(--bg-card);
-  color: var(--text-heading);
-  font-size: 0.93rem;
-}
-
-.soil-drainage-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
-.soil-chip {
-  border: 1.5px solid var(--border-subtle);
-  background: var(--bg-card);
-  color: var(--text-primary);
-  padding: 0.44rem 0.85rem;
-  border-radius: var(--radius-pill);
-  font-size: 0.84rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.soil-chip.is-active {
-  background: var(--mint-500);
-  border-color: var(--mint-500);
-  color: #ffffff;
-}
-
-.soil-findings-list {
-  list-style: none;
-  margin: 0;
-  padding: 0.95rem 1.05rem;
-  border-radius: var(--radius-md);
-  background: var(--bg-card);
-  border: 1px solid var(--border-strong);
-  display: grid;
-  gap: 0.5rem;
-}
-
-.soil-findings-list li {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.5rem;
-  font-size: 0.92rem;
-  color: var(--text-primary);
-}
-
-.soil-findings-list svg {
-  color: var(--mint-400);
-  flex-shrink: 0;
-  margin-top: 3px;
-}
-
 .kaggle-library-block {
   margin-top: clamp(2.5rem, 5vw, 3.5rem);
   padding: clamp(1.35rem, 3vw, 2rem);
@@ -405,8 +278,7 @@
 @media (max-width: 920px) {
   .tips-grid,
   .diseases-grid,
-  .kb-records-grid,
-  .soil-inputs-grid {
+  .kb-records-grid {
     grid-template-columns: 1fr;
   }
 }

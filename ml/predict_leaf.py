@@ -139,6 +139,149 @@ def compute_lesion_metrics(rgb_img: Image.Image) -> tuple[dict, tuple[int, int, 
     }, crop_box
 
 
+def compute_stress_fingerprint(
+    rgb_img: Image.Image,
+    quality_metrics: dict,
+    sharpness: float,
+) -> dict:
+    """
+    Computes the experimental AgroSignal AI Plant Stress Fingerprint (v1.0).
+    Keeps image quality metrics separated from stress feature ratios and uses None
+    whenever an indicator or photo cannot be measured reliably.
+    """
+    mean_lum = float(quality_metrics.get("meanLuminance", 120.0))
+    foliage_ratio = float(quality_metrics.get("foliageRatio", 0.0))
+    flat_ui = float(quality_metrics.get("flatUiRatio", 0.0))
+    grid_lines = int(quality_metrics.get("gridLineCount", 0))
+
+    lighting_status = (
+        "too_dark" if mean_lum < 28.0 else "too_bright" if mean_lum > 238.0 else "acceptable"
+    )
+    blur_score = round(float(sharpness), 2)
+    likely_ui = (grid_lines >= 2 and foliage_ratio < 0.72) or (flat_ui > 0.72 and foliage_ratio < 0.06)
+    leaf_detected = bool(foliage_ratio >= 0.08 and not likely_ui)
+
+    def _unavailable(reason: str) -> dict:
+        return {
+            "featureVersion": "1.0",
+            "status": "unavailable",
+            "reason": reason,
+            "features": {
+                "greenRatio": None,
+                "yellowRatio": None,
+                "brownRatio": None,
+                "lesionAreaRatio": None,
+                "leafAreaRatio": None,
+                "textureVariation": None,
+                "edgeIrregularity": None,
+            },
+            "quality": {
+                "leafDetected": leaf_detected,
+                "blurScore": blur_score,
+                "lightingStatus": lighting_status,
+            },
+        }
+
+    if not leaf_detected:
+        return _unavailable("no_leaf_detected")
+    if lighting_status != "acceptable":
+        return _unavailable("poor_lighting")
+    if blur_score < 14.0:
+        return _unavailable("blurry_photo")
+
+    small = np.asarray(rgb_img.resize((128, 128)), dtype=np.float32)
+    r, g, b = small[:, :, 0], small[:, :, 1], small[:, :, 2]
+    max_c = np.maximum(np.maximum(r, g), b)
+    min_c = np.minimum(np.minimum(r, g), b)
+    delta = max_c - min_c
+    lum = 0.299 * r + 0.587 * g + 0.114 * b
+
+    green_mask = (g >= r * 0.96) & (g >= b * 1.06) & (delta >= 12.0) & (lum >= 22.0) & (lum <= 236.0)
+    if int(np.sum(green_mask)) < int(128 * 128 * 0.025):
+        return _unavailable("no_leaf_detected")
+
+    from_left = np.maximum.accumulate(green_mask, axis=1)
+    from_right = np.maximum.accumulate(green_mask[:, ::-1], axis=1)[:, ::-1]
+    from_top = np.maximum.accumulate(green_mask, axis=0)
+    from_bottom = np.maximum.accumulate(green_mask[::-1, :], axis=0)[::-1, :]
+    leaf_interior = (from_left & from_right) & (from_top & from_bottom)
+    leaf_enclosed = leaf_interior | _dilate_mask(green_mask, radius=2)
+
+    yellow_mask = (
+        leaf_enclosed
+        & (~green_mask)
+        & (r >= 105.0)
+        & (g >= 98.0)
+        & (g >= r * 0.78)
+        & (lum >= 105.0)
+        & (b < np.minimum(r, g) * 0.72)
+        & ((r - b) >= 34.0)
+    )
+    brown_mask = leaf_enclosed & (~green_mask) & (~yellow_mask) & (
+        ((r >= g * 1.03) & (r >= b * 1.12) & (lum >= 20.0) & (lum <= 178.0) & (delta >= 12.0))
+        | (leaf_interior & (lum >= 14.0) & (lum < 58.0))
+    )
+    white_mask = leaf_interior & (~green_mask) & (~brown_mask) & (~yellow_mask) & (lum >= 120.0) & (delta <= 32.0)
+
+    leaf_mask = green_mask | brown_mask | yellow_mask | white_mask
+    leaf_total = int(np.sum(leaf_mask))
+    if leaf_total < int(128 * 128 * 0.04):
+        return _unavailable("no_leaf_detected")
+
+    # Texture variation inside detected leaf pixels
+    gx = np.abs(lum[1:-1, 2:] - lum[1:-1, :-2])
+    gy = np.abs(lum[2:, 1:-1] - lum[:-2, 1:-1])
+    grad_mag = 0.5 * (gx + gy)
+    interior_grads = grad_mag[leaf_mask[1:-1, 1:-1]]
+    tex_var = round(min(1.0, max(0.0, float(np.std(interior_grads)) / 28.0)), 3) if interior_grads.size > 0 else 0.0
+
+    # Edge irregularity only when leaf covers >= 120 px and doesn't saturate frame borders
+    border_leaf = (
+        int(np.sum(leaf_mask[0, :]))
+        + int(np.sum(leaf_mask[-1, :]))
+        + int(np.sum(leaf_mask[1:-1, 0]))
+        + int(np.sum(leaf_mask[1:-1, -1]))
+    )
+    border_coverage = border_leaf / float(2 * 128 + 2 * 126)
+    inner_mask = leaf_mask[1:-1, 1:-1]
+    perim_mask = inner_mask & (
+        (~leaf_mask[1:-1, :-2]) | (~leaf_mask[1:-1, 2:]) | (~leaf_mask[:-2, 1:-1]) | (~leaf_mask[2:, 1:-1])
+    )
+    perimeter = int(np.sum(perim_mask))
+    edge_irregularity = None
+    if leaf_total >= 120 and border_coverage < 0.50 and perimeter > 0:
+        circle_perim = 2.0 * float(np.sqrt(np.pi * leaf_total))
+        iso_ratio = perimeter / max(1.0, circle_perim)
+        edge_irregularity = round(min(1.0, max(0.0, (iso_ratio - 1.0) / 3.5)), 3)
+
+    green_r = round(float(np.sum(green_mask)) / leaf_total, 3)
+    yellow_r = round(float(np.sum(yellow_mask)) / leaf_total, 3)
+    brown_r = round(float(np.sum(brown_mask)) / leaf_total, 3)
+    white_r = float(np.sum(white_mask)) / leaf_total
+    lesion_r = round(min(1.0, brown_r + yellow_r * 0.7 + white_r), 3)
+    leaf_area_r = round(min(1.0, leaf_total / float(128 * 128)), 3)
+
+    return {
+        "featureVersion": "1.0",
+        "status": "available",
+        "reason": "",
+        "features": {
+            "greenRatio": green_r,
+            "yellowRatio": yellow_r,
+            "brownRatio": brown_r,
+            "lesionAreaRatio": lesion_r,
+            "leafAreaRatio": leaf_area_r,
+            "textureVariation": tex_var,
+            "edgeIrregularity": edge_irregularity,
+        },
+        "quality": {
+            "leafDetected": True,
+            "blurScore": blur_score,
+            "lightingStatus": lighting_status,
+        },
+    }
+
+
 def compute_quality_metrics(rgb_img: Image.Image) -> dict:
     orig_w, orig_h = rgb_img.size
     small = np.asarray(rgb_img.resize((128, 128)), dtype=np.float32)
@@ -250,6 +393,7 @@ def predict_image(model: nn.Module, class_names: list[str], image_path: Path) ->
         sharpness = compute_sharpness_score(rgb)
         quality_metrics = compute_quality_metrics(rgb)
         lesion_metrics, leaf_crop_box = compute_lesion_metrics(rgb)
+        stress_fingerprint = compute_stress_fingerprint(rgb, quality_metrics, sharpness)
         zoom = center_crop_fraction(rgb, 0.78)
         zoom_flip = ImageOps.mirror(zoom)
         focused = rgb.crop(leaf_crop_box) if leaf_crop_box else center_crop_fraction(rgb, 0.62)
@@ -321,6 +465,7 @@ def predict_image(model: nn.Module, class_names: list[str], image_path: Path) ->
         "sharpness": round(sharpness, 2),
         "qualityMetrics": quality_metrics,
         "lesionMetrics": lesion_metrics,
+        "stressFingerprint": stress_fingerprint,
     }
 
 
